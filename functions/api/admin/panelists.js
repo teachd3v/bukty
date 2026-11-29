@@ -316,12 +316,12 @@ export async function onRequestPost({ request, env }) {
       );
     }
 
-    // Action 2: Update panelist assignment for an entire block (Blok 01..Blok 10; panelist_2 is optional)
+    // Action 2: Update panelist assignment for an entire block (Blok 01..Blok 10; both panelist_1 and panelist_2 can be cleared)
     if (action === 'update_block_panelists') {
-      const { interview_batch, panelist_1, panelist_2 = '' } = body;
-      if (!interview_batch || !panelist_1) {
+      const { interview_batch, panelist_1 = '', panelist_2 = '' } = body;
+      if (!interview_batch) {
         return new Response(
-          JSON.stringify({ success: false, message: 'Blok dan Panelis 1 wajib diisi' }),
+          JSON.stringify({ success: false, message: 'Blok wajib diisi' }),
           { status: 400, headers: { 'Content-Type': 'application/json' } }
         );
       }
@@ -329,15 +329,20 @@ export async function onRequestPost({ request, env }) {
       await env.DB.prepare(
         `UPDATE registrations SET panelist_1 = ?, panelist_2 = ? WHERE interview_batch = ?`
       )
-        .bind(panelist_1, panelist_2 || '', interview_batch)
+        .bind(panelist_1 || '', panelist_2 || '', interview_batch)
         .run();
+
+      const msg =
+        panelist_1 && panelist_2
+          ? `Panelis untuk ${interview_batch} diperbarui (${panelist_1} & ${panelist_2})`
+          : panelist_1
+          ? `Panelis untuk ${interview_batch} diperbarui (${panelist_1})`
+          : `Panelis untuk ${interview_batch} dikosongkan (menunggu konfirmasi)`;
 
       return new Response(
         JSON.stringify({
           success: true,
-          message: panelist_2
-            ? `Panelis untuk ${interview_batch} diperbarui (${panelist_1} & ${panelist_2})`
-            : `Panelis untuk ${interview_batch} diperbarui (${panelist_1})`,
+          message: msg,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );

@@ -528,10 +528,11 @@ export default function AdminInterviewScheduleTab({
                 <div>
                   <label className="form-label text-xs">Panelis Utama</label>
                   <select
-                    value={editForm.panelist_1}
+                    value={editForm.panelist_1 || ''}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, panelist_1: e.target.value }))}
                     className="form-input text-xs font-bold bg-white"
                   >
+                    <option value="">— Belum Diatur (Kosong) —</option>
                     {panelistOptions.map((p) => (
                       <option key={p.username} value={p.username}>
                         {p.display_name}

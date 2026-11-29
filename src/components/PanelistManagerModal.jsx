@@ -118,12 +118,12 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
   useEffect(() => {
     if (isOpen) {
       fetchPanelists();
-      // Sync block assignments from existing DB if present, else 1-panelist-per-10-candidates default
+      // Sync block assignments from existing DB if present (preserving intentionally cleared blocks)
       const detected = {};
       DEFAULT_INTERVIEW_BLOCKS.forEach((b) => {
-        const sample = registrations.find((r) => r.interview_batch === b.batch && r.panelist_1);
+        const sample = registrations.find((r) => r.interview_batch === b.batch);
         detected[b.batch] = {
-          panelist_1: sample?.panelist_1 || b.panelist_1,
+          panelist_1: sample ? (sample.panelist_1 || '') : b.panelist_1,
           panelist_2: sample ? (sample.panelist_2 || '') : (b.panelist_2 || ''),
         };
       });
@@ -228,9 +228,8 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
   };
 
   const handleSaveBlockPair = async (batch) => {
-    const pair = blockPairs[batch];
-    if (!pair?.panelist_1) return;
-    if (pair.panelist_2 && pair.panelist_1 === pair.panelist_2) {
+    const pair = blockPairs[batch] || { panelist_1: '', panelist_2: '' };
+    if (pair.panelist_1 && pair.panelist_2 && pair.panelist_1 === pair.panelist_2) {
       alert('Panelis 1 dan Panelis 2 dalam satu blok tidak boleh akun yang sama.');
       return;
     }
@@ -243,7 +242,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
         body: JSON.stringify({
           action: 'update_block_panelists',
           interview_batch: batch,
-          panelist_1: pair.panelist_1,
+          panelist_1: pair.panelist_1 || '',
           panelist_2: pair.panelist_2 || '',
         }),
       });
@@ -567,7 +566,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                           </td>
                           <td className="p-2.5">
                             <select
-                              value={pair.panelist_1}
+                              value={pair.panelist_1 || ''}
                               onChange={(e) =>
                                 setBlockPairs((prev) => ({
                                   ...prev,
@@ -576,6 +575,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                               }
                               className="form-input py-1 px-2 text-xs font-bold bg-white"
                             >
+                              <option value="">— Belum Diatur (Kosong) —</option>
                               {panelists.map((p) => (
                                 <option key={p.username} value={p.username}>
                                   {p.display_name} ({p.username})
