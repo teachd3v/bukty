@@ -168,8 +168,9 @@ export default function App() {
     );
   }
 
-  const marqueeText =
-    `PENDAFTARAN BUKTY (BANTUAN UKT YATIM) RESMI DIBUKA ${siteSchedule.registrationRangeLabel.toUpperCase()} • BANTUAN MAKS. RP 3.000.000/SEMESTER UNTUK 2 SEMESTER (PERIODE 2027) • PTN DI 13 PROVINSI • 100% GRATIS`;
+  const marqueeText = isClosed
+    ? `PENDAFTARAN BUKTY TELAH DITUTUP • PENGUMUMAN ADMINISTRASI: ${siteSchedule.adminPublishShort.toUpperCase()} • PENGUMUMAN PENERIMA AKHIR: ${siteSchedule.pantukhirPublishShort.toUpperCase()} • PANTAU INFORMASI RESMI DI HALAMAN PENGUMUMAN`
+    : `PENDAFTARAN BUKTY (BANTUAN UKT YATIM) RESMI DIBUKA ${siteSchedule.registrationRangeLabel.toUpperCase()} • BANTUAN MAKS. RP 3.000.000/SEMESTER UNTUK 2 SEMESTER (PERIODE 2027) • PTN DI 13 PROVINSI • 100% GRATIS`;
 
   return (
     <div className="min-h-screen flex flex-col relative selection:bg-[#FFD60A] selection:text-[#111827] bg-[#FFFDF5]">

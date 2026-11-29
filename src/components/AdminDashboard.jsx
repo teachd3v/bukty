@@ -1041,12 +1041,12 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             toDatetimeLocalValue(d.registration_deadline || loadedTimeline[0]?.endIso || '2026-11-25T23:59')
           );
           setShowAnnouncementMenus(Boolean(Number(d.show_announcement_menus)));
-          setAnnouncementTime(d.publish_time || '');
+          setAnnouncementTime(d.publish_time ? toDatetimeLocalValue(d.publish_time) : '');
           setFile1({ name: d.file1_name || '', url: d.file1_url || '' });
           setFile2({ name: d.file2_name || '', url: d.file2_url || '' });
           setFile3({ name: d.file3_name || '', url: d.file3_url || '' });
           setWaGroupAdminUrl(d.wa_group_admin_url || '');
-          setPantukhirTime(d.pantukhir_publish_time || '');
+          setPantukhirTime(d.pantukhir_publish_time ? toDatetimeLocalValue(d.pantukhir_publish_time) : '');
           setPantukhirFile({ name: d.pantukhir_file_name || '', url: d.pantukhir_file_url || '' });
           setWaGroupPantukhirUrl(d.wa_group_pantukhir_url || '');
         }
@@ -1100,7 +1100,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          publish_time: announcementTime,
+          publish_time: announcementTime ? toWibIso(announcementTime, '', '00') : '',
           file1_name: file1.name,
           file1_url: file1.url,
           file2_name: file2.name,
@@ -1108,7 +1108,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
           file3_name: file3.name,
           file3_url: file3.url,
           wa_group_admin_url: waGroupAdminUrl,
-          pantukhir_publish_time: pantukhirTime,
+          pantukhir_publish_time: pantukhirTime ? toWibIso(pantukhirTime, '', '00') : '',
           pantukhir_file_name: pantukhirFile.name,
           pantukhir_file_url: pantukhirFile.url,
           wa_group_pantukhir_url: waGroupPantukhirUrl,

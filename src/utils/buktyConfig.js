@@ -90,11 +90,11 @@ export function formatShortDateRangeId(startYmd, endYmd) {
   return `${s.day} ${MONTHS_SHORT_ID[s.month]} ${s.year} – ${e.day} ${MONTHS_SHORT_ID[e.month]} ${e.year}`;
 }
 
-export function toWibIso(value, fallbackIso = REGISTRATION_DEADLINE_ISO) {
+export function toWibIso(value, fallbackIso = REGISTRATION_DEADLINE_ISO, seconds = '59') {
   const raw = String(value || '').trim();
   if (!raw) return fallbackIso;
   if (/([+-]\d{2}:\d{2}|Z)$/i.test(raw)) return raw;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return `${raw}:59+07:00`;
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return `${raw}:${seconds}+07:00`;
   if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)) return `${raw}+07:00`;
   if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T23:59:59+07:00`;
   return fallbackIso;
@@ -260,6 +260,19 @@ export function buildSiteSchedule(config) {
   const rawDeadline = config?.registration_deadline || timeline[0]?.endIso || REGISTRATION_DEADLINE_ISO;
   const deadlineIso = toWibIso(rawDeadline);
   const deadlineParts = formatDeadlinePartsId(deadlineIso);
+
+  const rawAdminPublish = (config?.publish_time || '').trim();
+  const adminPublishIso = rawAdminPublish
+    ? toWibIso(rawAdminPublish, '', '00')
+    : timeline[2]?.endIso || '2026-11-27T23:59:59+07:00';
+  const adminPublishParts = formatDeadlinePartsId(adminPublishIso);
+
+  const rawPantukhirPublish = (config?.pantukhir_publish_time || '').trim();
+  const pantukhirPublishIso = rawPantukhirPublish
+    ? toWibIso(rawPantukhirPublish, '', '00')
+    : timeline[4]?.endIso || '2026-11-30T23:59:59+07:00';
+  const pantukhirPublishParts = formatDeadlinePartsId(pantukhirPublishIso);
+
   const showAnnouncementMenus =
     config && config.show_announcement_menus !== undefined && config.show_announcement_menus !== null
       ? Boolean(Number(config.show_announcement_menus))
@@ -275,8 +288,20 @@ export function buildSiteSchedule(config) {
     deadlineTimeShort: deadlineParts.timeShort,
     registrationRangeLabel: timeline[0]?.date || '19 – 25 Nov 2026',
     adminAnnouncementDate: timeline[2]?.date || '27 Nov 2026',
+    adminPublishIso,
+    adminPublishShort: rawAdminPublish ? adminPublishParts.shortLabel : (timeline[2]?.date || adminPublishParts.dateShort),
+    adminPublishLong: rawAdminPublish ? adminPublishParts.longLabel : (timeline[2]?.date || adminPublishParts.dateShort),
+    hasExplicitAdminPublishTime: Boolean(rawAdminPublish),
     confirmationRangeLabel: timeline[3]?.date || '28 – 29 Nov 2026',
     pantukhirDate: timeline[4]?.date || '30 Nov 2026',
+    pantukhirPublishIso,
+    pantukhirPublishShort: rawPantukhirPublish
+      ? pantukhirPublishParts.shortLabel
+      : (timeline[4]?.date || pantukhirPublishParts.dateShort),
+    pantukhirPublishLong: rawPantukhirPublish
+      ? pantukhirPublishParts.longLabel
+      : (timeline[4]?.date || pantukhirPublishParts.dateShort),
+    hasExplicitPantukhirPublishTime: Boolean(rawPantukhirPublish),
     agreementDate: timeline[5]?.date || '1 Des 2026',
     paymentDate: timeline[6]?.date || '2 Des 2026',
     showAnnouncementMenus,

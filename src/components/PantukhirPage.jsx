@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { FileText, Download, Clock, ArrowLeft, Trophy, Eye, Search, CheckCircle, Users, X } from 'lucide-react';
-import { buildSiteSchedule } from '../utils/buktyConfig';
+import { buildSiteSchedule, toWibIso } from '../utils/buktyConfig';
 
 export default function PantukhirPage() {
   const [loading, setLoading] = useState(true);
@@ -47,7 +47,8 @@ export default function PantukhirPage() {
       setIsReleased(false);
       return;
     }
-    const target = new Date(publishTimeStr).getTime();
+    const wibIso = toWibIso(publishTimeStr, '', '00');
+    const target = new Date(wibIso).getTime();
     const now = new Date().getTime();
     const diff = target - now;
 
@@ -144,9 +145,10 @@ export default function PantukhirPage() {
               {config && config.pantukhir_publish_time ? (
                 <p className="text-xs text-[#1D4ED8] font-black font-mono-code">
                   Jadwal Rilis:{' '}
-                  {new Date(config.pantukhir_publish_time).toLocaleString('id-ID', {
+                  {new Date(toWibIso(config.pantukhir_publish_time, '', '00')).toLocaleString('id-ID', {
                     dateStyle: 'long',
                     timeStyle: 'short',
+                    timeZone: 'Asia/Jakarta',
                   })}{' '}
                   WIB
                 </p>

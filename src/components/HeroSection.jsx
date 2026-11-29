@@ -1,34 +1,77 @@
 import React, { useState, useEffect } from 'react';
-import { Banknote, GraduationCap, MapPin, Clock, Trophy, Megaphone } from 'lucide-react';
+import { Banknote, GraduationCap, MapPin, Clock, Trophy, Megaphone, ArrowRight } from 'lucide-react';
 import { REGISTRATION_DEADLINE_ISO, SHOW_ANNOUNCEMENT_MENUS } from '../utils/buktyConfig';
 
 export default function HeroSection({ onOpenForm, isClosed, schedule }) {
   const deadlineIso = schedule?.deadlineIso || REGISTRATION_DEADLINE_ISO;
-  const targetDate = new Date(deadlineIso).getTime();
+  const adminPublishIso = schedule?.adminPublishIso || '';
+  const pantukhirPublishIso = schedule?.pantukhirPublishIso || '';
+
+  const deadlineMs = new Date(deadlineIso).getTime();
+  const adminPublishMs = adminPublishIso ? new Date(adminPublishIso).getTime() : NaN;
+  const pantukhirPublishMs = pantukhirPublishIso ? new Date(pantukhirPublishIso).getTime() : NaN;
+
   const showAnnouncementMenus =
     schedule?.showAnnouncementMenus !== undefined ? schedule.showAnnouncementMenus : SHOW_ANNOUNCEMENT_MENUS;
   const registrationRange = schedule?.registrationRangeLabel || '19 – 25 Nov 2026';
   const deadlineTimeShort = schedule?.deadlineTimeShort || '23:59 WIB';
+  const adminPublishShort = schedule?.adminPublishShort || schedule?.adminAnnouncementDate || '27 Nov 2026';
+  const pantukhirPublishShort = schedule?.pantukhirPublishShort || schedule?.pantukhirDate || '4 Des 2026';
 
-  const calculateTimeLeft = (target) => {
+  const getCountdownState = () => {
     const now = new Date().getTime();
-    const difference = target - now;
-    if (difference <= 0) return { days: 0, hours: 0, minutes: 0, seconds: 0 };
-    return {
-      days: Math.floor(difference / (1000 * 60 * 60 * 24)),
-      hours: Math.floor((difference / (1000 * 60 * 60)) % 24),
-      minutes: Math.floor((difference / 1000 / 60) % 60),
-      seconds: Math.floor((difference / 1000) % 60),
-    };
+
+    let stage = 'REGISTRATION'; // 'REGISTRATION' | 'ADMIN_ANNOUNCEMENT' | 'FINAL_ANNOUNCEMENT' | 'FINAL_RELEASED'
+    let targetMs = deadlineMs;
+    let label = 'Batas Pendaftaran:';
+    let subLabel = `${registrationRange} (${deadlineTimeShort})`;
+    let quickLink = null;
+
+    if (now >= deadlineMs || isClosed) {
+      if (!Number.isNaN(adminPublishMs) && now < adminPublishMs) {
+        stage = 'ADMIN_ANNOUNCEMENT';
+        targetMs = adminPublishMs;
+        label = 'Pengumuman Administrasi:';
+        subLabel = adminPublishShort;
+        quickLink = { href: '#pengumuman', text: 'Buka Halaman Pengumuman' };
+      } else if (!Number.isNaN(pantukhirPublishMs) && now < pantukhirPublishMs) {
+        stage = 'FINAL_ANNOUNCEMENT';
+        targetMs = pantukhirPublishMs;
+        label = 'Pengumuman Akhir (Pantukhir):';
+        subLabel = pantukhirPublishShort;
+        quickLink = { href: '#pengumuman', text: 'Pengumuman Administrasi Telah Dirilis — Cek Hasil' };
+      } else {
+        stage = 'FINAL_RELEASED';
+        targetMs = !Number.isNaN(pantukhirPublishMs) ? pantukhirPublishMs : adminPublishMs || deadlineMs;
+        label = 'Pengumuman Akhir Resmi Dirilis:';
+        subLabel = pantukhirPublishShort;
+        quickLink = { href: '#pantukhir', text: 'Lihat Daftar Penerima Akhir BUKTY' };
+      }
+    }
+
+    const difference = targetMs - now;
+    const timeLeft =
+      difference <= 0 || Number.isNaN(difference)
+        ? { days: 0, hours: 0, minutes: 0, seconds: 0 }
+        : {
+            days: Math.floor(difference / (1000 * 60 * 60 * 24)),
+            hours: Math.floor((difference / (1000 * 60 * 60)) % 24),
+            minutes: Math.floor((difference / 1000 / 60) % 60),
+            seconds: Math.floor((difference / 1000) % 60),
+          };
+
+    return { stage, label, subLabel, quickLink, timeLeft };
   };
 
-  const [timeLeft, setTimeLeft] = useState(() => calculateTimeLeft(targetDate));
+  const [countdownState, setCountdownState] = useState(() => getCountdownState());
 
   useEffect(() => {
-    setTimeLeft(calculateTimeLeft(targetDate));
-    const timer = setInterval(() => setTimeLeft(calculateTimeLeft(targetDate)), 1000);
+    setCountdownState(getCountdownState());
+    const timer = setInterval(() => setCountdownState(getCountdownState()), 1000);
     return () => clearInterval(timer);
-  }, [targetDate]);
+  }, [deadlineMs, adminPublishMs, pantukhirPublishMs, isClosed, adminPublishShort, pantukhirPublishShort]);
+
+  const { stage, label, subLabel, quickLink, timeLeft } = countdownState;
 
   return (
     <section id="hero" className="pt-5 md:pt-16 pb-10 md:pb-24 relative overflow-hidden">
@@ -131,40 +174,66 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
               </div>
             </div>
 
-            {/* Live Registration Countdown Card */}
-            <div className="bg-[#EFF6FF] border-[2.5px] border-[#111827] p-3 sm:p-3.5 rounded-2xl shadow-[3px_3px_0px_#111827] sm:shadow-[4px_4px_0px_#111827] flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
-              <div className="flex items-center gap-2.5 w-full sm:w-auto">
-                <div className="w-8 h-8 sm:w-9 sm:h-9 bg-[#1D4ED8] text-[#FFD60A] border-2 border-[#111827] rounded-xl flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#111827]">
-                  <Clock className="w-4 h-4" />
+            {/* Live Dynamic Countdown Card (Registration -> Pengumuman Administrasi -> Pengumuman Akhir) */}
+            <div className="bg-[#EFF6FF] border-[2.5px] border-[#111827] p-3 sm:p-3.5 rounded-2xl shadow-[3px_3px_0px_#111827] sm:shadow-[4px_4px_0px_#111827] space-y-2.5">
+              <div className="flex flex-col sm:flex-row items-center justify-between gap-2.5 sm:gap-3">
+                <div className="flex items-center gap-2.5 w-full sm:w-auto">
+                  <div
+                    className={`w-8 h-8 sm:w-9 sm:h-9 border-2 border-[#111827] rounded-xl flex items-center justify-center shrink-0 shadow-[2px_2px_0px_#111827] ${
+                      stage === 'FINAL_ANNOUNCEMENT' || stage === 'FINAL_RELEASED'
+                        ? 'bg-[#FFD60A] text-[#111827]'
+                        : 'bg-[#1D4ED8] text-[#FFD60A]'
+                    }`}
+                  >
+                    {stage === 'FINAL_ANNOUNCEMENT' || stage === 'FINAL_RELEASED' ? (
+                      <Trophy className="w-4 h-4" />
+                    ) : stage === 'ADMIN_ANNOUNCEMENT' ? (
+                      <Megaphone className="w-4 h-4" />
+                    ) : (
+                      <Clock className="w-4 h-4" />
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="font-black text-[11px] sm:text-xs text-[#111827] uppercase tracking-wide leading-tight">
+                      {label}
+                    </h4>
+                    <p className="text-[11px] sm:text-xs font-extrabold text-[#1D4ED8]">{subLabel}</p>
+                  </div>
                 </div>
-                <div>
-                  <h4 className="font-black text-[11px] sm:text-xs text-[#111827] uppercase tracking-wide leading-tight">
-                    {isClosed ? 'Pendaftaran Ditutup:' : 'Batas Pendaftaran:'}
-                  </h4>
-                  <p className="text-[11px] sm:text-xs font-extrabold text-[#1D4ED8]">
-                    {registrationRange} ({deadlineTimeShort})
-                  </p>
+
+                <div className="grid grid-cols-4 sm:flex gap-1.5 w-full sm:w-auto justify-center">
+                  {[
+                    { label: 'Hari', value: timeLeft.days },
+                    { label: 'Jam', value: timeLeft.hours },
+                    { label: 'Menit', value: timeLeft.minutes },
+                    { label: 'Detik', value: timeLeft.seconds },
+                  ].map((unit) => (
+                    <div
+                      key={unit.label}
+                      className="bg-white border-2 border-[#111827] px-2 sm:px-2.5 py-1 rounded-xl text-center sm:min-w-[48px] shadow-[2px_2px_0px_#111827]"
+                    >
+                      <span className="block font-black text-sm sm:text-base text-[#111827] font-mono-code leading-none">
+                        {String(unit.value).padStart(2, '0')}
+                      </span>
+                      <span className="text-[8px] font-extrabold text-gray-500 uppercase">{unit.label}</span>
+                    </div>
+                  ))}
                 </div>
               </div>
 
-              <div className="grid grid-cols-4 sm:flex gap-1.5 w-full sm:w-auto justify-center">
-                {[
-                  { label: 'Hari', value: timeLeft.days },
-                  { label: 'Jam', value: timeLeft.hours },
-                  { label: 'Menit', value: timeLeft.minutes },
-                  { label: 'Detik', value: timeLeft.seconds },
-                ].map((unit) => (
-                  <div
-                    key={unit.label}
-                    className="bg-white border-2 border-[#111827] px-2 sm:px-2.5 py-1 rounded-xl text-center sm:min-w-[48px] shadow-[2px_2px_0px_#111827]"
-                  >
-                    <span className="block font-black text-sm sm:text-base text-[#111827] font-mono-code leading-none">
-                      {String(unit.value).padStart(2, '0')}
-                    </span>
-                    <span className="text-[8px] font-extrabold text-gray-500 uppercase">{unit.label}</span>
-                  </div>
-                ))}
-              </div>
+              {quickLink && (
+                <a
+                  href={quickLink.href}
+                  className={`flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl border-2 text-[11px] font-black transition-all ${
+                    stage === 'FINAL_ANNOUNCEMENT' || stage === 'FINAL_RELEASED'
+                      ? 'bg-[#DCFCE7] hover:bg-[#BBF7D0] text-[#14532D] border-[#15803D]'
+                      : 'bg-white hover:bg-[#FFD60A] text-[#111827] border-[#111827]'
+                  }`}
+                >
+                  <span>{quickLink.text}</span>
+                  <ArrowRight className="w-3.5 h-3.5 shrink-0" />
+                </a>
+              )}
             </div>
 
             {/* Secondary Action Buttons (controlled from Admin Dashboard Jadwal & Pengumuman) */}
