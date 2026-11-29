@@ -299,7 +299,7 @@ export default function AdminInterviewScheduleTab({
               className="px-3.5 py-2 bg-[#15803D] hover:bg-[#14532D] text-white border-2 border-[#111827] rounded-xl text-xs font-black flex items-center gap-1.5 shadow-[2px_2px_0px_#111827] cursor-pointer transition-colors"
             >
               <Users className="w-3.5 h-3.5 text-[#FFD60A]" />
-              <span>Kelola 11 Panelis &amp; 10 Blok</span>
+              <span>Kelola {panelistOptions.length} Panelis &amp; 10 Blok</span>
             </button>
 
             <button
@@ -345,7 +345,7 @@ export default function AdminInterviewScheduleTab({
             onChange={(e) => setPanelistFilter(e.target.value)}
             className="bg-[#FEF9C3] border-2 border-[#111827] px-2.5 py-1.5 rounded-xl text-xs font-bold outline-none cursor-pointer"
           >
-            <option value="ALL">Semua Panelis (1–11)</option>
+            <option value="ALL">Semua Panelis ({panelistOptions.length})</option>
             {panelistOptions.map((p) => (
               <option key={p.username} value={p.username}>
                 {p.display_name} ({p.username})

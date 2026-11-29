@@ -283,7 +283,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
           <div>
             <span className="inline-flex items-center gap-1.5 px-2 py-0.5 bg-[#FFD60A] border border-[#111827] rounded-md text-[9.5px] font-black uppercase">
               <Users className="w-3 h-3" />
-              <span>MANAJEMEN 11 PANELIS &amp; JADWAL 10 BLOK</span>
+              <span>MANAJEMEN {panelists.length} PANELIS &amp; JADWAL 10 BLOK</span>
             </span>
             <h3 className="text-base sm:text-lg font-black text-[#111827] mt-1">
               Kelola Akun Panelis &amp; Pembagian Jadwal Wawancara (30 Nov – 2 Des)
