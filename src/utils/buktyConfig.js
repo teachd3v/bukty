@@ -647,6 +647,29 @@ export function createDefaultInterviewState() {
     interviewerName: '',
     notes: '',
     updatedAt: null,
+    panelistEvaluations: {},
+  };
+}
+
+function normalizeSingleEvaluation(rawEval) {
+  const base = createDefaultInterviewState();
+  if (!rawEval || typeof rawEval !== 'object') {
+    return {
+      verifications: base.verifications,
+      uktPaymentStatus: '',
+      scores: base.scores,
+      interviewerName: '',
+      notes: '',
+      updatedAt: null,
+    };
+  }
+  return {
+    verifications: { ...base.verifications, ...(rawEval.verifications || {}) },
+    uktPaymentStatus: rawEval.uktPaymentStatus || '',
+    scores: { ...base.scores, ...(rawEval.scores || {}) },
+    interviewerName: rawEval.interviewerName || '',
+    notes: rawEval.notes || '',
+    updatedAt: rawEval.updatedAt || null,
   };
 }
 
@@ -656,6 +679,18 @@ export function parseInterviewJson(rawJson) {
   try {
     const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
     if (!parsed || typeof parsed !== 'object') return base;
+
+    const rawPanelistMap =
+      parsed.panelistEvaluations && typeof parsed.panelistEvaluations === 'object'
+        ? parsed.panelistEvaluations
+        : {};
+    const panelistEvaluations = {};
+    Object.keys(rawPanelistMap).forEach((uname) => {
+      if (rawPanelistMap[uname] && typeof rawPanelistMap[uname] === 'object') {
+        panelistEvaluations[uname] = normalizeSingleEvaluation(rawPanelistMap[uname]);
+      }
+    });
+
     return {
       verifications: { ...base.verifications, ...(parsed.verifications || {}) },
       uktPaymentStatus: parsed.uktPaymentStatus || '',
@@ -663,14 +698,23 @@ export function parseInterviewJson(rawJson) {
       interviewerName: parsed.interviewerName || '',
       notes: parsed.notes || '',
       updatedAt: parsed.updatedAt || null,
+      panelistEvaluations,
     };
   } catch (e) {
     return base;
   }
 }
 
-export function calculateInterviewEvaluation(interviewState) {
-  const state = parseInterviewJson(interviewState);
+export function getPanelistEvaluationState(rawJson, panelistUsername) {
+  const parsed = parseInterviewJson(rawJson);
+  if (panelistUsername && parsed.panelistEvaluations?.[panelistUsername]) {
+    return normalizeSingleEvaluation(parsed.panelistEvaluations[panelistUsername]);
+  }
+  return normalizeSingleEvaluation(null);
+}
+
+export function calculateSingleEvaluation(singleState) {
+  const state = normalizeSingleEvaluation(singleState);
 
   let verifiedCount = 0;
   let passedCount = 0;
@@ -761,6 +805,142 @@ export function calculateInterviewEvaluation(interviewState) {
     recommendation,
     recommendationDesc,
     recommendationColor,
+    interviewerName: state.interviewerName || '',
+    notes: state.notes || '',
+    updatedAt: state.updatedAt || null,
+  };
+}
+
+export function calculateInterviewEvaluation(interviewState) {
+  const parsed = parseInterviewJson(interviewState);
+  const panelistEntries = Object.entries(parsed.panelistEvaluations || {})
+    .map(([username, evState]) => ({
+      username,
+      displayName: evState.interviewerName || username,
+      eval: calculateSingleEvaluation(evState),
+    }))
+    .filter((entry) => entry.eval.isAssessed);
+
+  // If 1 or more panelists have assessed independently, compute combined / averaged evaluation
+  if (panelistEntries.length > 0) {
+    const assessedPanelistsCount = panelistEntries.length;
+    const scoredEntries = panelistEntries.filter((e) => e.eval.scoredIndicatorsCount > 0);
+    const failedEntries = panelistEntries.filter((e) => e.eval.isVerificationFailed);
+
+    const failedItemsSet = new Set();
+    failedEntries.forEach((entry) => {
+      entry.eval.failedItems.forEach((itemTitle) => {
+        failedItemsSet.add(`${itemTitle} (${entry.displayName})`);
+      });
+    });
+    const failedItems = Array.from(failedItemsSet);
+
+    const breakdown = {};
+    let totalWeightedScore = 0;
+    let scoredIndicatorsCount = 0;
+
+    INTERVIEW_SCORING_RUBRIC.forEach((item) => {
+      const validRaw = panelistEntries
+        .map((e) => e.eval.breakdown[item.key]?.raw || 0)
+        .filter((v) => v >= 1 && v <= 4);
+      if (validRaw.length > 0) {
+        scoredIndicatorsCount += 1;
+        const avgRaw = validRaw.reduce((a, b) => a + b, 0) / validRaw.length;
+        const avgWeighted = (avgRaw / 4) * item.weight;
+        totalWeightedScore += avgWeighted;
+        breakdown[item.key] = {
+          raw: parseFloat(avgRaw.toFixed(2)),
+          weighted: parseFloat(avgWeighted.toFixed(2)),
+          maxWeight: item.weight,
+        };
+      } else {
+        breakdown[item.key] = { raw: 0, weighted: 0, maxWeight: item.weight };
+      }
+    });
+
+    if (scoredEntries.length > 0) {
+      const avgTotal =
+        scoredEntries.reduce((sum, e) => sum + e.eval.totalWeightedScore, 0) / scoredEntries.length;
+      totalWeightedScore = parseFloat(avgTotal.toFixed(2));
+    } else {
+      totalWeightedScore = 0;
+    }
+
+    const verifiedCount = Math.max(...panelistEntries.map((e) => e.eval.verifiedCount), 0);
+    const passedCount = Math.min(...panelistEntries.map((e) => e.eval.passedCount));
+    const failedCount = failedItems.length;
+    const isVerificationFailed = failedEntries.length > 0;
+    const isAllVerified = panelistEntries.every((e) => e.eval.isAllVerified);
+    const isAllScored = scoredIndicatorsCount === INTERVIEW_SCORING_RUBRIC.length;
+    const isAssessed = true;
+    const isComplete = panelistEntries.every((e) => e.eval.isComplete);
+    const uktPaymentStatus =
+      panelistEntries.find((e) => e.eval.uktPaymentStatus)?.eval.uktPaymentStatus ||
+      parsed.uktPaymentStatus ||
+      '';
+
+    let recommendation = 'BELUM LENGKAP';
+    let recommendationDesc = 'Lengkapi verifikasi Bagian 1 & skor Bagian 2 untuk melihat hasil akhir.';
+    let recommendationColor = 'gray';
+
+    if (isVerificationFailed) {
+      recommendation = 'TIDAK DIREKOMENDASIKAN';
+      recommendationDesc = `GUGUR di Verifikasi Cepat (${failedItems.join(', ')})`;
+      recommendationColor = 'red';
+    } else if (scoredEntries.length > 0) {
+      if (totalWeightedScore >= 75) {
+        recommendation = 'DIREKOMENDASIKAN';
+        recommendationDesc = `Rata-rata ${assessedPanelistsCount} panelis ≥ 75 & Lolos Verifikasi`;
+        recommendationColor = 'green';
+      } else if (totalWeightedScore >= 60) {
+        recommendation = 'CADANGAN';
+        recommendationDesc = `Rata-rata ${assessedPanelistsCount} panelis 60 – 74 (Cadangan)`;
+        recommendationColor = 'amber';
+      } else {
+        recommendation = 'TIDAK DIREKOMENDASIKAN';
+        recommendationDesc = `Rata-rata ${assessedPanelistsCount} panelis di bawah ambang batas (< 60)`;
+        recommendationColor = 'red';
+      }
+    }
+
+    return {
+      verifiedCount,
+      passedCount,
+      failedCount,
+      failedItems,
+      isVerificationFailed,
+      isAllVerified,
+      scoredIndicatorsCount,
+      isAllScored,
+      isAssessed,
+      isComplete,
+      totalWeightedScore,
+      breakdown,
+      uktPaymentStatus,
+      recommendation,
+      recommendationDesc,
+      recommendationColor,
+      assessedPanelistsCount,
+      panelistBreakdown: panelistEntries.map((e) => ({
+        username: e.username,
+        displayName: e.displayName,
+        totalWeightedScore: e.eval.totalWeightedScore,
+        recommendation: e.eval.recommendation,
+        recommendationColor: e.eval.recommendationColor,
+        isVerificationFailed: e.eval.isVerificationFailed,
+        failedItems: e.eval.failedItems,
+        notes: e.eval.notes,
+        updatedAt: e.eval.updatedAt,
+      })),
+    };
+  }
+
+  // Fallback: legacy single admin evaluation stored at top-level
+  const legacyEval = calculateSingleEvaluation(parsed);
+  return {
+    ...legacyEval,
+    assessedPanelistsCount: legacyEval.isAssessed ? 1 : 0,
+    panelistBreakdown: [],
   };
 }
 

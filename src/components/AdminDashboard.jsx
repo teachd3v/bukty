@@ -49,10 +49,14 @@ import {
   INTERVIEW_SCORING_RUBRIC,
   createDefaultInterviewState,
   parseInterviewJson,
+  getPanelistEvaluationState,
+  calculateSingleEvaluation,
   calculateInterviewEvaluation,
   BUKTY_RECIPIENT_QUOTA,
   rankInterviewCandidates,
 } from '../utils/buktyConfig';
+import { DEFAULT_PANELISTS, INTERVIEW_DATES } from '../utils/interviewSchedulePreset';
+import PanelistManagerModal from './PanelistManagerModal';
 
 const SESSION_KEY = 'bukty_admin_session';
 const LOCAL_SUBMISSIONS_KEY = 'bukty_admin_submissions';
@@ -115,19 +119,31 @@ const DOC_LABELS = {
 };
 
 export default function AdminDashboard({ onLeaveAdmin }) {
-  const [isAuthenticated, setIsAuthenticated] = useState(() => {
+  const [authSession, setAuthSession] = useState(() => {
     try {
       const savedSession = localStorage.getItem(SESSION_KEY);
       if (savedSession) {
         const parsed = JSON.parse(savedSession);
         if (parsed.token && Date.now() - parsed.timestamp < 24 * 60 * 60 * 1000) {
-          return true;
+          return {
+            token: parsed.token,
+            role: parsed.role || 'admin',
+            username: parsed.username || 'admin',
+            displayName: parsed.displayName || 'Admin Utama',
+            timestamp: parsed.timestamp,
+          };
         }
       }
     } catch (e) {}
-    return false;
+    return null;
   });
 
+  const isAuthenticated = Boolean(authSession);
+  const isPanelist = authSession?.role === 'panelist';
+  const panelistUsername = isPanelist ? authSession.username : null;
+  const panelistDisplayName = isPanelist ? authSession.displayName || authSession.username : 'Admin Utama';
+
+  const [loginAccount, setLoginAccount] = useState('admin'); // 'admin' | 'panelis1' .. 'panelis11'
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
 
@@ -144,10 +160,14 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   const [selectedIds, setSelectedIds] = useState([]);
   const [deleteConfirmModal, setDeleteConfirmModal] = useState({ isOpen: false, targetIds: [] });
   const [isDeleting, setIsDeleting] = useState(false);
+  const [isPanelistModalOpen, setIsPanelistModalOpen] = useState(false);
 
-  // Tabs & Leaderboard States (Persisted across F5 Refresh)
-  const [activeTab, setActiveTabState] = useState(() => getInitialAdminTab()); // 'list' | 'leaderboard' | 'approved' | 'announcement'
+  // Tabs & Leaderboard States (Persisted across F5 Refresh; Panelist is locked to 'leaderboard')
+  const [activeTab, setActiveTabState] = useState(() =>
+    authSession?.role === 'panelist' ? 'leaderboard' : getInitialAdminTab()
+  ); // 'list' | 'leaderboard' | 'approved' | 'announcement'
   const [interviewProgressFilter, setInterviewProgressFilter] = useState('ALL'); // 'ALL' | 'UNASSESSED' | 'ASSESSED'
+  const [interviewDateFilter, setInterviewDateFilter] = useState('ALL'); // 'ALL' | '2026-11-30' | '2026-12-01' | '2026-12-02'
   const [selectedLeaderboardItem, setSelectedLeaderboardItem] = useState(null);
   const [activeDocKey, setActiveDocKey] = useState(null);
   const [middlePanelMode, setMiddlePanelMode] = useState('detail'); // 'detail' | 'docs'
@@ -160,15 +180,16 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   const [isSyncing, setIsSyncing] = useState(false);
 
   const setActiveTab = (nextTab) => {
-    setActiveTabState(nextTab);
+    const resolvedTab = isPanelist ? 'leaderboard' : nextTab;
+    setActiveTabState(resolvedTab);
     try {
-      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, nextTab);
+      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, resolvedTab);
       const url = new URL(window.location.href);
       if (url.pathname.includes('/admin')) {
-        url.searchParams.set('tab', nextTab);
+        url.searchParams.set('tab', resolvedTab);
         window.history.replaceState(null, '', `${url.pathname}${url.search}${url.hash}`);
       } else {
-        window.history.replaceState(null, '', `${url.pathname}${url.search}#admin/${nextTab}`);
+        window.history.replaceState(null, '', `${url.pathname}${url.search}#admin/${resolvedTab}`);
       }
     } catch (e) {}
   };
@@ -205,20 +226,37 @@ export default function AdminDashboard({ onLeaveAdmin }) {
     else setApprovedNameSort('default');
   };
 
-  // Stage 2: Interview Pipeline Leaderboard (ONLY candidates who passed Stage 1 Administrative Selection)
+  // Stage 2: Interview Pipeline Leaderboard
+  // - Panelist sees ONLY candidates assigned to their account (panelist_1 or panelist_2)
+  // - Admin Utama sees all candidates who passed Stage 1 Administrative Selection
   const getLeaderboardData = (ignoreSearch = false) => {
-    const baseList = registrations.filter((r) => isInInterviewPipeline(r));
+    const baseList = isPanelist
+      ? registrations.filter(
+          (r) =>
+            (r.panelist_1 || '').toLowerCase() === panelistUsername ||
+            (r.panelist_2 || '').toLowerCase() === panelistUsername
+        )
+      : registrations.filter((r) => isInInterviewPipeline(r));
 
     if (baseList.length === 0) return [];
 
-    const scored = baseList.map((r) => ({
-      ...r,
-      ...calculateBuktyScores(r),
-      eligibility: checkBuktyEligibility(r),
-      interviewEval: calculateInterviewEvaluation(r.interview_json),
-    }));
+    const scored = baseList.map((r) => {
+      const personalState = isPanelist ? getPanelistEvaluationState(r.interview_json, panelistUsername) : null;
+      return {
+        ...r,
+        ...calculateBuktyScores(r),
+        eligibility: checkBuktyEligibility(r),
+        interviewEval: calculateInterviewEvaluation(r.interview_json),
+        personalEval: personalState ? calculateSingleEvaluation(personalState) : null,
+      };
+    });
 
     const sorted = scored.sort((a, b) => {
+      if (isPanelist) {
+        const dA = a.interview_date || '9999-99-99';
+        const dB = b.interview_date || '9999-99-99';
+        if (dA !== dB) return dA.localeCompare(dB);
+      }
       if (b.score_total !== a.score_total) return b.score_total - a.score_total;
       if (b.score_yatim !== a.score_yatim) return b.score_yatim - a.score_yatim;
       if (b.raw_ratio !== a.raw_ratio) return b.raw_ratio - a.raw_ratio;
@@ -230,10 +268,18 @@ export default function AdminDashboard({ onLeaveAdmin }) {
     if (ignoreSearch) return sorted;
 
     let filtered = sorted;
+    if (interviewDateFilter !== 'ALL') {
+      filtered = filtered.filter((x) => (x.interview_date || '') === interviewDateFilter);
+    }
+
     if (interviewProgressFilter === 'UNASSESSED') {
-      filtered = filtered.filter((x) => !x.interviewEval.isAssessed);
+      filtered = filtered.filter((x) =>
+        isPanelist ? !x.personalEval?.isAssessed : !x.interviewEval.isAssessed
+      );
     } else if (interviewProgressFilter === 'ASSESSED') {
-      filtered = filtered.filter((x) => x.interviewEval.isAssessed);
+      filtered = filtered.filter((x) =>
+        isPanelist ? Boolean(x.personalEval?.isAssessed) : x.interviewEval.isAssessed
+      );
     }
 
     const search = leaderboardSearchQuery.trim().toLowerCase();
@@ -720,6 +766,62 @@ export default function AdminDashboard({ onLeaveAdmin }) {
       ...(interviewPayload || interviewForm),
       updatedAt: new Date().toISOString(),
     };
+
+    // Panelist Mode: save ONLY personal independent evaluation without touching status_seleksi or co-panelist's scores
+    if (isPanelist && panelistUsername) {
+      const personalPayload = {
+        verifications: finalInterviewObj.verifications,
+        uktPaymentStatus: finalInterviewObj.uktPaymentStatus || '',
+        scores: finalInterviewObj.scores,
+        interviewerName: panelistDisplayName,
+        notes: catatan || '',
+        updatedAt: finalInterviewObj.updatedAt,
+      };
+
+      let mergedInterviewJsonStr = null;
+      try {
+        const res = await fetch('/api/admin/registrations', {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            id,
+            panelist_username: panelistUsername,
+            panelist_display_name: panelistDisplayName,
+            panelist_evaluation: personalPayload,
+          }),
+        });
+        const json = await res.json();
+        if (res.ok && json.success && json.interview_json) {
+          mergedInterviewJsonStr = json.interview_json;
+        }
+      } catch (e) {
+        console.error('Panelist save error:', e);
+      }
+
+      const updated = registrations.map((item) => {
+        if (item.id !== id) return item;
+        let nextJson = mergedInterviewJsonStr;
+        if (!nextJson) {
+          const parsedExisting = parseInterviewJson(item.interview_json);
+          nextJson = JSON.stringify({
+            ...parsedExisting,
+            panelistEvaluations: {
+              ...(parsedExisting.panelistEvaluations || {}),
+              [panelistUsername]: personalPayload,
+            },
+            updatedAt: finalInterviewObj.updatedAt,
+          });
+        }
+        return { ...item, interview_json: nextJson };
+      });
+
+      setRegistrations(updated);
+      localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(updated));
+      setSavingStatus(false);
+      return;
+    }
+
+    // Admin Utama Mode: full save + optional Top 32 auto-quota sync
     const serializedInterview = JSON.stringify(finalInterviewObj);
 
     let updated = registrations.map((item) =>
@@ -870,8 +972,14 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   const handleSelectRankItem = (item) => {
     setSelectedLeaderboardItem(item);
     setLeaderboardStatus(item.status_seleksi || 'Pending');
-    setLeaderboardComment(item.catatan_admin || '');
-    setInterviewForm(parseInterviewJson(item.interview_json));
+    if (isPanelist && panelistUsername) {
+      const personalState = getPanelistEvaluationState(item.interview_json, panelistUsername);
+      setInterviewForm(personalState);
+      setLeaderboardComment(personalState.notes || '');
+    } else {
+      setLeaderboardComment(item.catatan_admin || '');
+      setInterviewForm(parseInterviewJson(item.interview_json));
+    }
     try {
       if (item?.id) localStorage.setItem(SELECTED_RANK_ID_STORAGE_KEY, String(item.id));
     } catch (e) {}
@@ -960,15 +1068,21 @@ export default function AdminDashboard({ onLeaveAdmin }) {
         } else {
           const current = data.find((x) => x.id === selectedLeaderboardItem.id);
           setLeaderboardStatus(current.status_seleksi || 'Pending');
-          setLeaderboardComment(current.catatan_admin || '');
-          setInterviewForm(parseInterviewJson(current.interview_json));
+          if (isPanelist && panelistUsername) {
+            const personalState = getPanelistEvaluationState(current.interview_json, panelistUsername);
+            setInterviewForm(personalState);
+            setLeaderboardComment(personalState.notes || '');
+          } else {
+            setLeaderboardComment(current.catatan_admin || '');
+            setInterviewForm(parseInterviewJson(current.interview_json));
+          }
         }
       } else {
         setSelectedLeaderboardItem(null);
         setActiveDocKey(null);
       }
     }
-  }, [activeTab, registrations, interviewProgressFilter]);
+  }, [activeTab, registrations, interviewProgressFilter, interviewDateFilter, panelistUsername]);
 
   const handleSaveCurrentInterview = async () => {
     if (!selectedLeaderboardItem) return;
@@ -994,32 +1108,42 @@ export default function AdminDashboard({ onLeaveAdmin }) {
     if (currentIndex !== -1 && currentIndex < data.length - 1) {
       handleSelectRankItem(data[currentIndex + 1]);
     } else {
-      alert('Selesai! Ini adalah kandidat terakhir di Leaderboard.');
+      alert('Selesai! Ini adalah kandidat terakhir di daftar wawancara.');
     }
   };
 
   const fetchRegistrations = async () => {
     setIsLoading(true);
     try {
-      const res = await fetch('/api/admin/registrations', { cache: 'no-store' });
+      const endpoint =
+        isPanelist && panelistUsername
+          ? `/api/admin/registrations?panelist=${encodeURIComponent(panelistUsername)}`
+          : '/api/admin/registrations';
+      const res = await fetch(endpoint, { cache: 'no-store' });
       if (res.ok) {
         const json = await res.json();
         if (Array.isArray(json.data)) {
           setRegistrations(json.data);
-          try {
-            localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(json.data));
-          } catch (e) {}
+          if (!isPanelist) {
+            try {
+              localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(json.data));
+            } catch (e) {}
+          }
           setIsLoading(false);
           return;
         }
       }
     } catch (e) {}
 
-    const localSaved = localStorage.getItem(LOCAL_SUBMISSIONS_KEY);
-    if (localSaved) {
-      try {
-        setRegistrations(JSON.parse(localSaved));
-      } catch (e) {
+    if (!isPanelist) {
+      const localSaved = localStorage.getItem(LOCAL_SUBMISSIONS_KEY);
+      if (localSaved) {
+        try {
+          setRegistrations(JSON.parse(localSaved));
+        } catch (e) {
+          setRegistrations([]);
+        }
+      } else {
         setRegistrations([]);
       }
     } else {
@@ -1205,33 +1329,56 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   useEffect(() => {
     if (isAuthenticated) {
       fetchRegistrations();
-      fetchAnnouncementConfig();
+      if (!isPanelist) {
+        fetchAnnouncementConfig();
+      } else {
+        setActiveTabState('leaderboard');
+      }
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, panelistUsername]);
 
   const handleLogin = async (e) => {
     e.preventDefault();
     try {
+      const accountType = loginAccount === 'admin' ? 'admin' : 'panelist';
       const res = await fetch('/api/admin/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: passwordInput }),
+        body: JSON.stringify({
+          accountType,
+          username: loginAccount,
+          password: passwordInput,
+        }),
       });
-      if (res.ok) {
-        const json = await res.json();
-        setIsAuthenticated(true);
+      const json = await res.json();
+      if (res.ok && json.success) {
+        const sessionObj = {
+          token: json.token,
+          role: json.role || accountType,
+          username: json.username || loginAccount,
+          displayName: json.displayName || (accountType === 'admin' ? 'Admin Utama' : loginAccount),
+          timestamp: Date.now(),
+        };
+        setAuthSession(sessionObj);
         setLoginError('');
-        localStorage.setItem(SESSION_KEY, JSON.stringify({ token: json.token, timestamp: Date.now() }));
+        setPasswordInput('');
+        localStorage.setItem(SESSION_KEY, JSON.stringify(sessionObj));
+        if (sessionObj.role === 'panelist') {
+          setActiveTabState('leaderboard');
+          setInterviewDateFilter('ALL');
+        }
         return;
       }
-      setLoginError('Kata sandi admin salah. Silakan coba kembali.');
+      setLoginError(json.message || 'Kata sandi salah. Silakan coba kembali.');
     } catch (err) {
       setLoginError('Gagal terhubung ke server autentikasi. Silakan coba lagi.');
     }
   };
 
   const handleLogout = () => {
-    setIsAuthenticated(false);
+    setAuthSession(null);
+    setRegistrations([]);
+    setSelectedLeaderboardItem(null);
     localStorage.removeItem(SESSION_KEY);
   };
 
@@ -1405,13 +1552,38 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             <div className="w-12 h-12 bg-[#FFD60A] text-[#111827] border-2 border-[#111827] rounded-2xl mx-auto flex items-center justify-center shadow-[3px_3px_0px_#111827]">
               <Lock className="w-6 h-6" />
             </div>
-            <h3 className="text-lg font-black font-heading text-[#111827]">Akses Admin BUKTY</h3>
+            <h3 className="text-lg font-black font-heading text-[#111827]">
+              {loginAccount === 'admin' ? 'Akses Admin BUKTY' : 'Login Panelis Wawancara'}
+            </h3>
             <p className="text-[11px] font-bold text-gray-500">Panel Seleksi Bantuan UKT Yatim 2026</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
-              <label className="form-label text-xs">Kata Sandi Admin</label>
+              <label className="form-label text-xs">Pilih Akun</label>
+              <select
+                value={loginAccount}
+                onChange={(e) => {
+                  setLoginAccount(e.target.value);
+                  setLoginError('');
+                }}
+                className="form-input text-xs font-black bg-[#EFF6FF] cursor-pointer"
+              >
+                <option value="admin">Admin Utama (Akses Penuh)</option>
+                <optgroup label="Akun Panelis Wawancara (11 Panelis)">
+                  {DEFAULT_PANELISTS.map((p) => (
+                    <option key={p.username} value={p.username}>
+                      {p.display_name} ({p.username})
+                    </option>
+                  ))}
+                </optgroup>
+              </select>
+            </div>
+
+            <div>
+              <label className="form-label text-xs">
+                {loginAccount === 'admin' ? 'Kata Sandi Admin' : 'Kata Sandi Panelis'}
+              </label>
               <input
                 type="password"
                 placeholder="Masukkan kata sandi..."
@@ -1429,7 +1601,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             )}
 
             <button type="submit" className="btn-primary w-full py-2.5 text-xs">
-              <span>Masuk Dashboard BUKTY</span>
+              <span>{loginAccount === 'admin' ? 'Masuk Dashboard Admin' : 'Masuk Panel Wawancara'}</span>
             </button>
           </form>
         </div>
@@ -1437,10 +1609,16 @@ export default function AdminDashboard({ onLeaveAdmin }) {
     );
   }
 
-  // AUTHENTICATED FULL-PAGE ADMIN DASHBOARD
+  // Personal progress counters for Panelist header
+  const panelistAssignedAll = isPanelist ? getLeaderboardData(true) : [];
+  const panelistAssessedCount = isPanelist
+    ? panelistAssignedAll.filter((x) => x.personalEval?.isAssessed).length
+    : 0;
+
+  // AUTHENTICATED FULL-PAGE ADMIN / PANELIST DASHBOARD
   return (
     <div className="min-h-screen bg-[#FFFDF5] text-[#111827] flex flex-col selection:bg-[#FFD60A] selection:text-[#111827]">
-      {/* Sticky Admin Header */}
+      {/* Sticky Header */}
       <header className="bg-white border-b-[3px] border-[#111827] sticky top-0 z-30">
         <div className="w-full max-w-none px-4 sm:px-6 lg:px-8 py-3 flex flex-wrap items-center justify-between gap-3 transition-all">
           <div className="flex items-center gap-3 flex-wrap">
@@ -1448,34 +1626,59 @@ export default function AdminDashboard({ onLeaveAdmin }) {
               <img src="/logo-ge.png" alt="GREAT Edunesia" className="h-6 object-contain" />
               <img src="/Logo%20DD.png" alt="Dompet Dhuafa" className="h-6 object-contain" />
             </div>
-            <span className="px-2 py-0.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[10px] font-black">
-              ADMIN BUKTY
-            </span>
 
-            {/* 4 Tab Selector */}
-            <div className="flex bg-[#EFF6FF] p-1 border-2 border-[#111827] rounded-xl gap-1 flex-wrap">
-              {[
-                { key: 'list', label: `1. Pendaftar & Administrasi (${totalPendaftar})` },
-                { key: 'leaderboard', label: `2. Leaderboard & Wawancara (${interviewPipelineCount})` },
-                { key: 'approved', label: `3. Ranking Wawancara (Kuota ${recipientQuotaLimit})` },
-                { key: 'announcement', label: '4. Jadwal & Pengumuman' },
-              ].map((t) => (
-                <button
-                  key={t.key}
-                  onClick={() => setActiveTab(t.key)}
-                  className={`px-3 py-1 text-[11px] font-black rounded-lg transition-all cursor-pointer ${
-                    activeTab === t.key
-                      ? 'bg-[#1D4ED8] text-white border border-[#111827] shadow-[1.5px_1.5px_0px_#111827]'
-                      : 'text-gray-600 hover:text-[#111827]'
-                  }`}
-                >
-                  {t.label}
-                </button>
-              ))}
-            </div>
+            {isPanelist ? (
+              <>
+                <span className="px-2.5 py-0.5 bg-[#1D4ED8] text-white border-2 border-[#111827] rounded-lg text-[10px] font-black uppercase">
+                  {panelistDisplayName}
+                </span>
+                <span className="px-2.5 py-0.5 bg-[#FFD60A] text-[#111827] border-2 border-[#111827] rounded-lg text-[10px] font-black">
+                  Leaderboard &amp; Wawancara ({panelistAssessedCount}/{panelistAssignedAll.length} Dinilai)
+                </span>
+              </>
+            ) : (
+              <>
+                <span className="px-2 py-0.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[10px] font-black">
+                  ADMIN BUKTY
+                </span>
+
+                {/* 4 Tab Selector (Admin Utama Only) */}
+                <div className="flex bg-[#EFF6FF] p-1 border-2 border-[#111827] rounded-xl gap-1 flex-wrap">
+                  {[
+                    { key: 'list', label: `1. Pendaftar & Administrasi (${totalPendaftar})` },
+                    { key: 'leaderboard', label: `2. Leaderboard & Wawancara (${interviewPipelineCount})` },
+                    { key: 'approved', label: `3. Ranking Wawancara (Kuota ${recipientQuotaLimit})` },
+                    { key: 'announcement', label: '4. Jadwal & Pengumuman' },
+                  ].map((t) => (
+                    <button
+                      key={t.key}
+                      onClick={() => setActiveTab(t.key)}
+                      className={`px-3 py-1 text-[11px] font-black rounded-lg transition-all cursor-pointer ${
+                        activeTab === t.key
+                          ? 'bg-[#1D4ED8] text-white border border-[#111827] shadow-[1.5px_1.5px_0px_#111827]'
+                          : 'text-gray-600 hover:text-[#111827]'
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
           </div>
 
           <div className="flex items-center gap-2">
+            {!isPanelist && (
+              <button
+                type="button"
+                onClick={() => setIsPanelistModalOpen(true)}
+                className="px-3 py-2 bg-[#DCFCE7] hover:bg-[#15803D] text-[#14532D] hover:text-white border-2 border-[#111827] rounded-xl text-xs font-black flex items-center gap-1.5 shadow-[2px_2px_0px_#111827] cursor-pointer transition-colors"
+                title="Kelola 11 Akun Panelis & Jadwal 10 Blok Wawancara"
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>11 Panelis &amp; Jadwal</span>
+              </button>
+            )}
             <button onClick={handleLogout} className="btn-secondary px-3.5 py-2 text-xs">
               <LogOut className="w-3.5 h-3.5" />
               <span>Keluar</span>
@@ -1489,8 +1692,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
       </header>
 
       <main className="flex-grow w-full max-w-none px-4 sm:px-6 lg:px-8 py-4 space-y-5 transition-all">
-        {/* TAB 1: PENDAFTAR & SELEKSI ADMINISTRASI */}
-        {activeTab === 'list' && (
+        {/* TAB 1: PENDAFTAR & SELEKSI ADMINISTRASI (Admin Only) */}
+        {!isPanelist && activeTab === 'list' && (
           <>
             {/* 6 KPI Cards (Tahap 1: Pendaftar & Seleksi Administrasi) */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
@@ -1928,7 +2131,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
         )}
 
         {/* TAB 2: LEADERBOARD COCKPIT — LOW-SCROLL FAST VERIFIER & INTERVIEW RUBRIC */}
-        {activeTab === 'leaderboard' && (
+        {(isPanelist || activeTab === 'leaderboard') && (
           <div className="grid grid-cols-1 lg:grid-cols-[280px_minmax(0,1fr)_minmax(0,1.35fr)] xl:grid-cols-[310px_minmax(0,1fr)_minmax(0,1.4fr)] gap-4 items-stretch">
             {/* COLUMN 1 (LEFT): Ranking List */}
             <div className="min-w-0">
@@ -1936,24 +2139,58 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                 <div className="flex items-center justify-between mb-2 gap-2 flex-wrap shrink-0">
                   <h4 className="font-black text-xs sm:text-sm flex items-center gap-1.5">
                     <Trophy className="w-4 h-4 text-[#1D4ED8]" />
-                    <span>Leaderboard ({getLeaderboardData().length})</span>
+                    <span>
+                      {isPanelist ? `Jadwal Saya (${getLeaderboardData().length})` : `Leaderboard (${getLeaderboardData().length})`}
+                    </span>
                   </h4>
 
-                  <button
-                    onClick={handleSyncGoogleSheets}
-                    disabled={isSyncing}
-                    className="px-2 py-1 text-[10px] font-black bg-[#FFD60A] text-[#111827] border-2 border-[#111827] rounded-xl shadow-[2px_2px_0px_#111827] flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                  >
-                    <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
-                    <span>{isSyncing ? 'Sync...' : 'Sync Sheets'}</span>
-                  </button>
+                  {!isPanelist && (
+                    <button
+                      onClick={handleSyncGoogleSheets}
+                      disabled={isSyncing}
+                      className="px-2 py-1 text-[10px] font-black bg-[#FFD60A] text-[#111827] border-2 border-[#111827] rounded-xl shadow-[2px_2px_0px_#111827] flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                    >
+                      <RefreshCw className={`w-3 h-3 ${isSyncing ? 'animate-spin' : ''}`} />
+                      <span>{isSyncing ? 'Sync...' : 'Sync Sheets'}</span>
+                    </button>
+                  )}
                 </div>
 
-                {/* Stage 2 Pipeline Banner + Quick Interview Progress Filter */}
+                {/* Stage 2 Pipeline Banner */}
                 <div className="mb-2 bg-[#DCFCE7] border border-[#15803D] px-2.5 py-1.5 rounded-xl text-[10px] font-extrabold text-[#14532D] shrink-0">
-                  Khusus peserta <strong>Lolos Administrasi</strong> dari Tab 1 ({interviewPipelineCount} kandidat)
+                  {isPanelist ? (
+                    <>
+                      Akun <strong>{panelistDisplayName}</strong> • Fokus pendaftar terjadwal ({panelistAssessedCount}/{panelistAssignedAll.length} selesai)
+                    </>
+                  ) : (
+                    <>
+                      Khusus peserta <strong>Lolos Administrasi</strong> dari Tab 1 ({interviewPipelineCount} kandidat)
+                    </>
+                  )}
                 </div>
 
+                {/* Date Filter Pills (30 Nov / 01 Des / 02 Des) */}
+                <div className="grid grid-cols-4 gap-1 mb-1.5 shrink-0">
+                  {[
+                    { value: 'ALL', shortLabel: 'Semua' },
+                    ...INTERVIEW_DATES.map((d) => ({ value: d.value, shortLabel: d.shortLabel })),
+                  ].map((df) => (
+                    <button
+                      key={df.value}
+                      type="button"
+                      onClick={() => setInterviewDateFilter(df.value)}
+                      className={`py-1 px-1 rounded-lg border text-[9px] font-black cursor-pointer transition-all truncate ${
+                        interviewDateFilter === df.value
+                          ? 'bg-[#FFD60A] text-[#111827] border-[#111827] shadow-[1.5px_1.5px_0px_#111827]'
+                          : 'bg-white text-gray-600 border-[#111827]/30 hover:bg-[#EFF6FF]'
+                      }`}
+                    >
+                      {df.shortLabel}
+                    </button>
+                  ))}
+                </div>
+
+                {/* Progress Filter Pills */}
                 <div className="grid grid-cols-3 gap-1 mb-2 shrink-0">
                   {[
                     { key: 'ALL', label: 'Semua' },
@@ -1990,11 +2227,15 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                   {getLeaderboardData().length === 0 ? (
                     <div className="p-6 text-center text-gray-500 font-bold text-xs space-y-3">
                       <p>
-                        {interviewPipelineCount === 0
+                        {isPanelist
+                          ? panelistAssignedAll.length === 0
+                            ? 'Belum ada pendaftar yang dijadwalkan untuk akun panelis Anda. Hubungi Admin Utama.'
+                            : 'Tidak ada pendaftar pada filter tanggal/status ini.'
+                          : interviewPipelineCount === 0
                           ? 'Belum ada pendaftar yang diloloskan dari Seleksi Administrasi (Tab 1).'
                           : 'Tidak ada kandidat pada filter wawancara ini.'}
                       </p>
-                      {interviewPipelineCount === 0 && (
+                      {!isPanelist && interviewPipelineCount === 0 && (
                         <button
                           type="button"
                           onClick={() => setActiveTab('list')}
@@ -2007,9 +2248,22 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                   ) : (
                     getLeaderboardData().map((item, index) => {
                       const isSelected = selectedLeaderboardItem && selectedLeaderboardItem.id === item.id;
+                      const itemInterviewEval = isPanelist
+                        ? item.personalEval || calculateSingleEvaluation(getPanelistEvaluationState(item.interview_json, panelistUsername))
+                        : item.interviewEval || calculateInterviewEvaluation(item.interview_json);
+                      const combinedEval = item.interviewEval || calculateInterviewEvaluation(item.interview_json);
+
                       let badgeStyle = 'bg-gray-100 text-gray-700 border-gray-400';
                       let badgeText = 'Pending';
-                      if (item.status_seleksi === 'Lolos Administrasi') {
+                      if (isPanelist) {
+                        if (itemInterviewEval.isAssessed) {
+                          badgeStyle = 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]';
+                          badgeText = 'Dinilai';
+                        } else {
+                          badgeStyle = 'bg-[#FEF9C3] text-amber-800 border-amber-500';
+                          badgeText = 'Belum';
+                        }
+                      } else if (item.status_seleksi === 'Lolos Administrasi') {
                         badgeStyle = 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]';
                         badgeText = 'Siap WWC';
                       } else if (item.status_seleksi === 'Diterima') {
@@ -2023,7 +2277,6 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                         badgeText = 'Gugur';
                       }
 
-                      const itemInterviewEval = calculateInterviewEvaluation(item.interview_json);
                       let interviewPillStyle = 'bg-gray-100 text-gray-600 border-gray-300';
                       if (itemInterviewEval.recommendationColor === 'green') {
                         interviewPillStyle = 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]';
@@ -2032,6 +2285,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                       } else if (itemInterviewEval.recommendationColor === 'red') {
                         interviewPillStyle = 'bg-red-100 text-red-700 border-red-500';
                       }
+
+                      const dateMeta = INTERVIEW_DATES.find((d) => d.value === item.interview_date);
 
                       return (
                         <div
@@ -2064,12 +2319,21 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                             </div>
                           </div>
 
-                          <div className="flex items-center justify-between gap-1 mt-1 pt-1 border-t border-gray-200/70">
-                            <div className="flex items-center gap-1 min-w-0">
-                              <span className="text-[8px] font-black text-[#1D4ED8] font-mono-code">{item.reg_id}</span>
-                              <span className="text-[8px] font-black px-1 bg-[#FEF9C3] border border-[#111827] rounded truncate">
-                                {item.status_yatim}
-                              </span>
+                          <div className="flex items-center justify-between gap-1 mt-1 pt-1 border-t border-gray-200/70 flex-wrap">
+                            <div className="flex items-center gap-1 min-w-0 flex-wrap">
+                              {dateMeta && (
+                                <span className="text-[8px] font-black px-1 py-0.2 bg-[#DBEAFE] text-[#1E3A8A] border border-[#1D4ED8] rounded">
+                                  {dateMeta.shortLabel} • {item.interview_batch || ''}
+                                </span>
+                              )}
+                              {!dateMeta && (
+                                <span className="text-[8px] font-black text-[#1D4ED8] font-mono-code">{item.reg_id}</span>
+                              )}
+                              {!isPanelist && combinedEval.assessedPanelistsCount > 0 && (
+                                <span className="text-[8px] font-black px-1 bg-white border border-[#111827] rounded text-[#111827]">
+                                  {combinedEval.assessedPanelistsCount}/2 Pnl
+                                </span>
+                              )}
                             </div>
                             {itemInterviewEval.isAssessed && (
                               <span
@@ -2509,7 +2773,21 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             <div className="min-w-0">
               {selectedLeaderboardItem ? (
                 (() => {
-                  const evalResult = calculateInterviewEvaluation(interviewForm);
+                  const evalResult = isPanelist
+                    ? calculateSingleEvaluation(interviewForm)
+                    : calculateInterviewEvaluation(interviewForm);
+                  const combinedCandidateEval = calculateInterviewEvaluation(selectedLeaderboardItem.interview_json);
+                  const coPanelistUsername = isPanelist
+                    ? (selectedLeaderboardItem.panelist_1 || '').toLowerCase() === panelistUsername
+                      ? selectedLeaderboardItem.panelist_2
+                      : selectedLeaderboardItem.panelist_1
+                    : null;
+                  const coPanelistAssessed = Boolean(
+                    coPanelistUsername &&
+                      combinedCandidateEval.panelistBreakdown?.some(
+                        (pb) => pb.username.toLowerCase() === coPanelistUsername.toLowerCase()
+                      )
+                  );
 
                   let uploadedFiles = {};
                   try {
@@ -2541,7 +2819,9 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                               <ClipboardCheck className="w-3.5 h-3.5" />
                             </div>
                             <h4 className="font-black text-xs sm:text-sm text-[#111827]">
-                              Form Rubrik Wawancara BUKTY
+                              {isPanelist
+                                ? `Penilaian ${panelistDisplayName}`
+                                : 'Form Rubrik Wawancara BUKTY'}
                             </h4>
                           </div>
 
@@ -2567,6 +2847,55 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                             </button>
                           </div>
                         </div>
+
+                        {/* Co-panelist status for Panelist Mode, or Dual-Panelist Averaged Breakdown for Admin Mode */}
+                        {isPanelist && coPanelistUsername && (
+                          <div className="bg-white/90 border border-[#111827] rounded-xl px-2.5 py-1 flex items-center justify-between gap-2 text-[9.5px] font-bold">
+                            <span>
+                              Pasangan Co-Panelis: <strong className="text-[#1D4ED8] uppercase">{coPanelistUsername}</strong>
+                            </span>
+                            <span
+                              className={`px-1.5 py-0.5 rounded font-black text-[8.5px] border ${
+                                coPanelistAssessed
+                                  ? 'bg-[#DCFCE7] text-[#15803D] border-[#15803D]'
+                                  : 'bg-gray-100 text-gray-600 border-gray-300'
+                              }`}
+                            >
+                              {coPanelistAssessed ? 'Rekan Sudah Menilai' : 'Rekan Belum Menilai'}
+                            </span>
+                          </div>
+                        )}
+
+                        {!isPanelist && combinedCandidateEval.panelistBreakdown?.length > 0 && (
+                          <div className="bg-white/95 border border-[#111827] rounded-xl px-2.5 py-1.5 space-y-1 text-[9.5px]">
+                            <div className="flex items-center justify-between font-black text-[#1E3A8A]">
+                              <span>
+                                REKAP PENILAIAN PANELIS ({combinedCandidateEval.assessedPanelistsCount}/2 PANELIS)
+                              </span>
+                              <span className="font-mono-code text-[#15803D]">
+                                Rata-rata: {combinedCandidateEval.totalWeightedScore}/100
+                              </span>
+                            </div>
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                              {combinedCandidateEval.panelistBreakdown.map((pb) => (
+                                <div
+                                  key={pb.username}
+                                  className="bg-[#EFF6FF] border border-[#111827]/30 rounded-lg px-2 py-1"
+                                >
+                                  <div className="flex items-center justify-between font-black">
+                                    <span className="truncate">{pb.displayName}</span>
+                                    <span className="font-mono-code text-[#1D4ED8]">{pb.totalWeightedScore}/100</span>
+                                  </div>
+                                  {pb.notes && (
+                                    <p className="text-[9px] text-gray-600 font-semibold truncate" title={pb.notes}>
+                                      Catatan: {pb.notes}
+                                    </p>
+                                  )}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
 
                         {/* Section Switcher: Bagian 1 (Default) | Bagian 2 | Semua */}
                         <div className="grid grid-cols-3 gap-1 bg-white/80 p-1 rounded-xl border border-[#111827]">
@@ -2890,83 +3219,100 @@ export default function AdminDashboard({ onLeaveAdmin }) {
 
                       {/* Ultra-Compact Sticky Decision & Save Footer */}
                       <div className="bg-[#EFF6FF] border-t-2 border-[#111827] px-3 py-2 space-y-1.5 shrink-0">
-                        <div className="flex items-center justify-between gap-2 flex-wrap">
-                          <label className="inline-flex items-center gap-1.5 text-[9.5px] font-black text-[#1E3A8A] bg-white px-2 py-1 rounded-lg border border-[#111827] cursor-pointer select-none">
-                            <input
-                              type="checkbox"
-                              checked={autoApplyTop32OnSave}
-                              onChange={(e) => setAutoApplyTop32OnSave(e.target.checked)}
-                              className="accent-[#1D4ED8] w-3.5 h-3.5 cursor-pointer"
-                            />
+                        {isPanelist ? (
+                          <div className="bg-white border border-[#1D4ED8]/40 rounded-lg px-2.5 py-1 text-[9.5px] font-bold text-[#1E3A8A] flex items-center justify-between gap-2">
                             <span>
-                              Otomatis Tetapkan Top {recipientQuotaLimit} Nilai Wawancara Tertinggi = DITERIMA
+                              Disimpan atas nama <strong>{panelistDisplayName}</strong> (tidak menimpa nilai rekan panelis).
                             </span>
-                          </label>
-
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab('approved')}
-                            className="px-2 py-1 bg-[#FFD60A] hover:bg-[#1D4ED8] text-[#111827] hover:text-white border border-[#111827] rounded-lg text-[9px] font-black flex items-center gap-1 cursor-pointer transition-colors"
-                          >
-                            <Trophy className="w-3 h-3" />
-                            <span>Lihat Ranking Top {recipientQuotaLimit}</span>
-                          </button>
-                        </div>
-
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="grid grid-cols-4 gap-1 flex-1">
-                            {[
-                              { val: 'Lolos Administrasi', label: 'Siap WWC' },
-                              { val: 'Diterima', label: 'Diterima' },
-                              { val: 'Cadangan', label: 'Cadangan' },
-                              { val: 'Tidak Lolos', label: 'Gugur' },
-                            ].map((st) => {
-                              let cls = 'bg-white text-gray-700 border-[#111827]/40 hover:bg-gray-50';
-                              if (leaderboardStatus === st.val) {
-                                if (st.val === 'Lolos Administrasi') cls = 'bg-[#15803D] text-white border-[#111827]';
-                                else if (st.val === 'Diterima') cls = 'bg-[#1D4ED8] text-white border-[#111827]';
-                                else if (st.val === 'Cadangan') cls = 'bg-[#FFD60A] text-[#111827] border-[#111827]';
-                                else if (st.val === 'Tidak Lolos') cls = 'bg-red-600 text-white border-[#111827]';
-                              }
-                              return (
-                                <button
-                                  key={st.val}
-                                  type="button"
-                                  onClick={() => setLeaderboardStatus(st.val)}
-                                  className={`py-1.5 px-1 border-2 rounded-lg font-black text-[9px] uppercase cursor-pointer truncate ${cls}`}
-                                >
-                                  {st.label}
-                                </button>
-                              );
-                            })}
+                            <span className="font-black text-[#15803D] shrink-0">
+                              Status akhir oleh Admin
+                            </span>
                           </div>
+                        ) : (
+                          <>
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <label className="inline-flex items-center gap-1.5 text-[9.5px] font-black text-[#1E3A8A] bg-white px-2 py-1 rounded-lg border border-[#111827] cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={autoApplyTop32OnSave}
+                                  onChange={(e) => setAutoApplyTop32OnSave(e.target.checked)}
+                                  className="accent-[#1D4ED8] w-3.5 h-3.5 cursor-pointer"
+                                />
+                                <span>
+                                  Otomatis Tetapkan Top {recipientQuotaLimit} Nilai Wawancara Tertinggi = DITERIMA
+                                </span>
+                              </label>
 
-                          {evalResult.isAssessed && (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                if (evalResult.recommendation === 'DIREKOMENDASIKAN') {
-                                  setLeaderboardStatus('Diterima');
-                                } else if (evalResult.recommendation === 'CADANGAN') {
-                                  setLeaderboardStatus('Cadangan');
-                                } else if (evalResult.recommendation === 'TIDAK DIREKOMENDASIKAN') {
-                                  setLeaderboardStatus('Tidak Lolos');
-                                }
-                              }}
-                              className="px-2 py-1.5 bg-white border border-[#1D4ED8] rounded-lg text-[9px] font-black text-[#1D4ED8] hover:bg-[#DBEAFE] shrink-0 cursor-pointer"
-                              title="Ikuti rekomendasi wawancara secara otomatis"
-                            >
-                              Auto-Status
-                            </button>
-                          )}
-                        </div>
+                              <button
+                                type="button"
+                                onClick={() => setActiveTab('approved')}
+                                className="px-2 py-1 bg-[#FFD60A] hover:bg-[#1D4ED8] text-[#111827] hover:text-white border border-[#111827] rounded-lg text-[9px] font-black flex items-center gap-1 cursor-pointer transition-colors"
+                              >
+                                <Trophy className="w-3 h-3" />
+                                <span>Lihat Ranking Top {recipientQuotaLimit}</span>
+                              </button>
+                            </div>
+
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="grid grid-cols-4 gap-1 flex-1">
+                                {[
+                                  { val: 'Lolos Administrasi', label: 'Siap WWC' },
+                                  { val: 'Diterima', label: 'Diterima' },
+                                  { val: 'Cadangan', label: 'Cadangan' },
+                                  { val: 'Tidak Lolos', label: 'Gugur' },
+                                ].map((st) => {
+                                  let cls = 'bg-white text-gray-700 border-[#111827]/40 hover:bg-gray-50';
+                                  if (leaderboardStatus === st.val) {
+                                    if (st.val === 'Lolos Administrasi') cls = 'bg-[#15803D] text-white border-[#111827]';
+                                    else if (st.val === 'Diterima') cls = 'bg-[#1D4ED8] text-white border-[#111827]';
+                                    else if (st.val === 'Cadangan') cls = 'bg-[#FFD60A] text-[#111827] border-[#111827]';
+                                    else if (st.val === 'Tidak Lolos') cls = 'bg-red-600 text-white border-[#111827]';
+                                  }
+                                  return (
+                                    <button
+                                      key={st.val}
+                                      type="button"
+                                      onClick={() => setLeaderboardStatus(st.val)}
+                                      className={`py-1.5 px-1 border-2 rounded-lg font-black text-[9px] uppercase cursor-pointer truncate ${cls}`}
+                                    >
+                                      {st.label}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {evalResult.isAssessed && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (evalResult.recommendation === 'DIREKOMENDASIKAN') {
+                                      setLeaderboardStatus('Diterima');
+                                    } else if (evalResult.recommendation === 'CADANGAN') {
+                                      setLeaderboardStatus('Cadangan');
+                                    } else if (evalResult.recommendation === 'TIDAK DIREKOMENDASIKAN') {
+                                      setLeaderboardStatus('Tidak Lolos');
+                                    }
+                                  }}
+                                  className="px-2 py-1.5 bg-white border border-[#1D4ED8] rounded-lg text-[9px] font-black text-[#1D4ED8] hover:bg-[#DBEAFE] shrink-0 cursor-pointer"
+                                  title="Ikuti rekomendasi wawancara secara otomatis"
+                                >
+                                  Auto-Status
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        )}
 
                         <div className="flex items-center gap-1.5">
                           <input
                             type="text"
                             value={leaderboardComment}
                             onChange={(e) => setLeaderboardComment(e.target.value)}
-                            placeholder="Catatan wawancara (temuan berkas, rumah, komitmen)..."
+                            placeholder={
+                              isPanelist
+                                ? `Catatan ${panelistDisplayName} (temuan berkas, rumah, komitmen)...`
+                                : 'Catatan wawancara (temuan berkas, rumah, komitmen)...'
+                            }
                             className="flex-1 text-xs font-semibold px-2.5 py-1.5 bg-white border-2 border-[#111827] rounded-xl"
                           />
                           <button
@@ -2975,7 +3321,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                             disabled={savingStatus}
                             className="btn-secondary py-1.5 px-2.5 text-[11px] shrink-0 disabled:opacity-75"
                           >
-                            <span>{savingStatus ? '...' : 'Simpan'}</span>
+                            <span>{savingStatus ? '...' : isPanelist ? 'Simpan Nilai' : 'Simpan'}</span>
                           </button>
                           <button
                             type="button"
@@ -3000,8 +3346,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
           </div>
         )}
 
-        {/* TAB 3: RANKING HASIL AKHIR WAWANCARA & KUOTA OTOMATIS 32 PENERIMA BUKTY */}
-        {activeTab === 'approved' &&
+        {/* TAB 3: RANKING HASIL AKHIR WAWANCARA & KUOTA OTOMATIS 32 PENERIMA BUKTY (Admin Only) */}
+        {!isPanelist && activeTab === 'approved' &&
           (() => {
             const allRanked = getInterviewRankedData(true);
             const filteredRanked = getInterviewRankedData(false);
@@ -3391,6 +3737,11 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                                         </div>
                                         <div className="text-[9px] text-gray-500 font-mono-code mt-0.5">
                                           Skor BUKTY: {item.score_total}
+                                          {item.interviewEval.panelistBreakdown?.length > 0 && (
+                                            <span className="ml-1 px-1 py-0.2 bg-[#EFF6FF] text-[#1D4ED8] border border-[#1D4ED8]/40 rounded font-black">
+                                              {item.interviewEval.assessedPanelistsCount}/2 Panelis
+                                            </span>
+                                          )}
                                         </div>
                                       </div>
                                     ) : (
@@ -3478,8 +3829,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             );
           })()}
 
-        {/* TAB 4: JADWAL TIMELINE, PENGUMUMAN & PANTUKHIR CONFIG */}
-        {activeTab === 'announcement' && (
+        {/* TAB 4: JADWAL TIMELINE, PENGUMUMAN & PANTUKHIR CONFIG (Admin Only) */}
+        {!isPanelist && activeTab === 'announcement' && (
           <div className="space-y-6">
             {/* CARD A: FLEXIBLE TIMELINE, DEADLINE & LANDING PAGE VISIBILITY */}
             <div className="bg-white border-[3px] border-[#111827] p-6 sm:p-8 rounded-3xl shadow-[6px_6px_0px_#111827] space-y-6">
@@ -4088,6 +4439,16 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             </div>
           </div>
         </div>
+      )}
+
+      {/* PANELIST ACCOUNTS & 10-BLOCK SCHEDULE MANAGER MODAL (Admin Utama Only) */}
+      {!isPanelist && (
+        <PanelistManagerModal
+          isOpen={isPanelistModalOpen}
+          onClose={() => setIsPanelistModalOpen(false)}
+          registrations={registrations}
+          onRefreshRegistrations={fetchRegistrations}
+        />
       )}
     </div>
   );

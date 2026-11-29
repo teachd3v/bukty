@@ -84,12 +84,25 @@ export async function onRequestGet({ request, env }) {
     const url = new URL(request.url);
     const search = url.searchParams.get('search') || '';
     const status = url.searchParams.get('status') || '';
+    const panelist = (url.searchParams.get('panelist') || '').trim().toLowerCase();
 
     let results = [];
 
     if (env && env.DB) {
+      // Ensure scheduling columns exist seamlessly
+      for (const col of ['interview_date', 'interview_batch', 'panelist_1', 'panelist_2']) {
+        try {
+          await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN ${col} TEXT`).run();
+        } catch (e) {}
+      }
+
       let query = `SELECT * FROM registrations WHERE 1=1`;
       const params = [];
+
+      if (panelist) {
+        query += ` AND (panelist_1 = ? OR panelist_2 = ?)`;
+        params.push(panelist, panelist);
+      }
 
       if (search) {
         query += ` AND (nama LIKE ? OR nim LIKE ? OR perguruan_tinggi LIKE ? OR reg_id LIKE ? OR provinsi LIKE ?)`;
@@ -124,6 +137,88 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPatch({ request, env }) {
   try {
     const body = await request.json();
+
+    // Mode A0: Concurrency-Safe Panelist Independent Evaluation Merge (never overwrites other panelist or status_seleksi)
+    if (body.panelist_evaluation && body.id && body.panelist_username) {
+      const panelistUsername = String(body.panelist_username).trim().toLowerCase();
+      if (env && env.DB) {
+        try {
+          await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN interview_json TEXT`).run();
+        } catch (e) {}
+
+        const existing = await env.DB.prepare(
+          `SELECT id, interview_json, panelist_1, panelist_2 FROM registrations WHERE id = ?`
+        )
+          .bind(body.id)
+          .first();
+
+        if (!existing) {
+          return new Response(
+            JSON.stringify({ success: false, message: 'Data pendaftar tidak ditemukan' }),
+            { status: 404, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        // Verify panelist is assigned to this candidate
+        const p1 = (existing.panelist_1 || '').trim().toLowerCase();
+        const p2 = (existing.panelist_2 || '').trim().toLowerCase();
+        if (p1 !== panelistUsername && p2 !== panelistUsername) {
+          return new Response(
+            JSON.stringify({
+              success: false,
+              message: 'Anda tidak memiliki akses untuk menilai pendaftar ini',
+            }),
+            { status: 403, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+
+        let currentObj = {};
+        try {
+          currentObj = existing.interview_json ? JSON.parse(existing.interview_json) : {};
+          if (!currentObj || typeof currentObj !== 'object') currentObj = {};
+        } catch (e) {
+          currentObj = {};
+        }
+
+        const nextPanelistEvals = {
+          ...(currentObj.panelistEvaluations && typeof currentObj.panelistEvaluations === 'object'
+            ? currentObj.panelistEvaluations
+            : {}),
+          [panelistUsername]: {
+            ...body.panelist_evaluation,
+            interviewerName:
+              body.panelist_display_name ||
+              body.panelist_evaluation.interviewerName ||
+              panelistUsername,
+            updatedAt: new Date().toISOString(),
+          },
+        };
+
+        const mergedJson = JSON.stringify({
+          ...currentObj,
+          panelistEvaluations: nextPanelistEvals,
+          updatedAt: new Date().toISOString(),
+        });
+
+        await env.DB.prepare(`UPDATE registrations SET interview_json = ? WHERE id = ?`)
+          .bind(mergedJson, body.id)
+          .run();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            interview_json: mergedJson,
+            message: 'Penilaian panelis berhasil disimpan',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      return new Response(
+        JSON.stringify({ success: true, message: 'Penilaian panelis tersimpan (mode lokal)' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
 
     // Mode A: Batch Status Updates (e.g. Auto-Assign Top 32 Interview Recipients)
     if (Array.isArray(body.updates) && body.updates.length > 0) {

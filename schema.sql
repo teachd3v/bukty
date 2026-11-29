@@ -61,7 +61,20 @@ CREATE TABLE IF NOT EXISTS registrations (
   uploaded_files_json TEXT,
   status_seleksi TEXT DEFAULT 'Pending',
   catatan_admin TEXT,
-  interview_json TEXT
+  interview_json TEXT,
+  interview_date TEXT,
+  interview_batch TEXT,
+  panelist_1 TEXT,
+  panelist_2 TEXT
+);
+
+CREATE TABLE IF NOT EXISTS panelists (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  username TEXT UNIQUE NOT NULL,
+  display_name TEXT NOT NULL,
+  password TEXT NOT NULL,
+  is_active INTEGER DEFAULT 1,
+  updated_at TEXT
 );
 
 CREATE TABLE IF NOT EXISTS announcements (
@@ -89,3 +102,6 @@ CREATE INDEX IF NOT EXISTS idx_registrations_status ON registrations(status_sele
 CREATE INDEX IF NOT EXISTS idx_registrations_kampus ON registrations(perguruan_tinggi);
 CREATE INDEX IF NOT EXISTS idx_registrations_provinsi ON registrations(provinsi);
 CREATE INDEX IF NOT EXISTS idx_registrations_yatim ON registrations(status_yatim);
+CREATE INDEX IF NOT EXISTS idx_registrations_panelist_1 ON registrations(panelist_1);
+CREATE INDEX IF NOT EXISTS idx_registrations_panelist_2 ON registrations(panelist_2);
+CREATE INDEX IF NOT EXISTS idx_registrations_interview_date ON registrations(interview_date);
