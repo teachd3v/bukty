@@ -52,7 +52,7 @@ function normalizeStr(val) {
     .trim();
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env }) {
   try {
     if (!env || !env.DB) {
       return new Response(
@@ -62,6 +62,19 @@ export async function onRequestGet({ env }) {
     }
 
     await ensureSchema(env.DB);
+    const url = new URL(request.url);
+    const isPublic = url.searchParams.get('public') === '1';
+
+    if (isPublic) {
+      const { results } = await env.DB.prepare(
+        `SELECT username, display_name FROM panelists WHERE is_active = 1 ORDER BY id ASC`
+      ).all();
+      return new Response(
+        JSON.stringify({ success: true, data: results || [] }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
     const { results } = await env.DB.prepare(
       `SELECT id, username, display_name, password, is_active, updated_at FROM panelists ORDER BY id ASC`
     ).all();
@@ -143,6 +156,55 @@ export async function onRequestPost({ request, env }) {
     await ensureSchema(env.DB);
     const body = await request.json();
     const action = body?.action || '';
+
+    // Action 0: Create a new Panelist account dynamically (e.g. panelis12, panelis13, ...)
+    if (action === 'create_panelist') {
+      const rawUsername = String(body.username || '')
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]/g, '');
+      const displayName = String(body.display_name || '').trim();
+      const password = String(body.password || '').trim();
+
+      if (!rawUsername || !displayName || !password) {
+        return new Response(
+          JSON.stringify({ success: false, message: 'Username, nama tampilan, dan kata sandi wajib diisi' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const duplicate = await env.DB.prepare(`SELECT id FROM panelists WHERE username = ?`)
+        .bind(rawUsername)
+        .first();
+      if (duplicate) {
+        return new Response(
+          JSON.stringify({ success: false, message: `Username "${rawUsername}" sudah digunakan` }),
+          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const now = new Date().toISOString();
+      await env.DB.prepare(
+        `INSERT INTO panelists (username, display_name, password, is_active, updated_at) VALUES (?, ?, ?, 1, ?)`
+      )
+        .bind(rawUsername, displayName, password, now)
+        .run();
+
+      const created = await env.DB.prepare(
+        `SELECT id, username, display_name, password, is_active, updated_at FROM panelists WHERE username = ?`
+      )
+        .bind(rawUsername)
+        .first();
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: created,
+          message: `Akun ${displayName} (${rawUsername}) berhasil ditambahkan`,
+        }),
+        { status: 201, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
 
     // Action 1: Bulk apply 100-candidate schedule preset (matched by nama + perguruan_tinggi)
     if (action === 'assign_schedule') {

@@ -35,6 +35,52 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
   const [savingBlock, setSavingBlock] = useState(null);
   const [isApplyingPreset, setIsApplyingPreset] = useState(false);
   const [assignReport, setAssignReport] = useState(null);
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [newPanelist, setNewPanelist] = useState({ username: '', display_name: '', password: '' });
+  const [isCreatingPanelist, setIsCreatingPanelist] = useState(false);
+
+  const openAddPanelistForm = () => {
+    const nextNum = panelists.length + 1;
+    setNewPanelist({
+      username: `panelis${nextNum}`,
+      display_name: `Panelis ${nextNum}`,
+      password: `buktypanelis${nextNum}`,
+    });
+    setShowAddForm(true);
+  };
+
+  const handleCreatePanelist = async (e) => {
+    e.preventDefault();
+    if (!newPanelist.username.trim() || !newPanelist.display_name.trim() || !newPanelist.password.trim()) {
+      alert('Username, Nama Tampilan, dan Kata Sandi wajib diisi.');
+      return;
+    }
+    setIsCreatingPanelist(true);
+    try {
+      const res = await fetch('/api/admin/panelists', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'create_panelist',
+          username: newPanelist.username.trim().toLowerCase(),
+          display_name: newPanelist.display_name.trim(),
+          password: newPanelist.password.trim(),
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setShowAddForm(false);
+        await fetchPanelists();
+        if (onRefreshRegistrations) await onRefreshRegistrations();
+      } else {
+        alert(`Gagal menambah panelis: ${json.message || 'Error'}`);
+      }
+    } catch (err) {
+      alert(`Error: ${err.message}`);
+    } finally {
+      setIsCreatingPanelist(false);
+    }
+  };
 
   const fetchPanelists = async () => {
     setLoading(true);
@@ -265,7 +311,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
               }`}
             >
               <KeyRound className="w-3.5 h-3.5" />
-              <span>11 Akun Panelis</span>
+              <span>Akun Panelis ({panelists.length})</span>
             </button>
             <button
               type="button"
@@ -281,22 +327,86 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={handleCopyAllCredentials}
-            className="px-3 py-1.5 rounded-xl bg-[#FFD60A] hover:bg-[#1D4ED8] text-[#111827] hover:text-white border-2 border-[#111827] text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
-          >
-            {copiedCreds ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-            <span>{copiedCreds ? 'Kredensial Disalin!' : 'Salin Semua Login (WA)'}</span>
-          </button>
+          <div className="flex items-center gap-2">
+            {innerTab === 'accounts' && (
+              <button
+                type="button"
+                onClick={openAddPanelistForm}
+                className="px-3 py-1.5 rounded-xl bg-[#15803D] hover:bg-[#14532D] text-white border-2 border-[#111827] text-xs font-black flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>+ Tambah Panelis</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleCopyAllCredentials}
+              className="px-3 py-1.5 rounded-xl bg-[#FFD60A] hover:bg-[#1D4ED8] text-[#111827] hover:text-white border-2 border-[#111827] text-xs font-black flex items-center gap-1.5 cursor-pointer transition-colors"
+            >
+              {copiedCreds ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedCreds ? 'Kredensial Disalin!' : 'Salin Semua Login (WA)'}</span>
+            </button>
+          </div>
         </div>
 
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {innerTab === 'accounts' && (
             <div className="space-y-3">
+              {showAddForm && (
+                <form
+                  onSubmit={handleCreatePanelist}
+                  className="bg-[#DCFCE7] border-2 border-[#15803D] p-3.5 rounded-2xl space-y-2.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-black text-xs text-[#14532D] uppercase">
+                      Tambah Akun Panelis Baru (Otomatis Muncul di Halaman Login &amp; Jadwal)
+                    </h4>
+                    <button
+                      type="button"
+                      onClick={() => setShowAddForm(false)}
+                      className="text-xs font-black text-gray-600 hover:text-red-600 cursor-pointer"
+                    >
+                      Tutup
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2">
+                    <input
+                      type="text"
+                      placeholder="Username (cth: panelis12)"
+                      value={newPanelist.username}
+                      onChange={(e) => setNewPanelist((prev) => ({ ...prev, username: e.target.value }))}
+                      className="form-input py-1.5 px-2.5 text-xs font-mono-code font-bold bg-white"
+                      required
+                    />
+                    <input
+                      type="text"
+                      placeholder="Nama Tampilan (cth: Panelis 12)"
+                      value={newPanelist.display_name}
+                      onChange={(e) => setNewPanelist((prev) => ({ ...prev, display_name: e.target.value }))}
+                      className="form-input py-1.5 px-2.5 text-xs font-bold bg-white"
+                      required
+                    />
+                    <input
+                      type="text"
+                      placeholder="Kata Sandi Login"
+                      value={newPanelist.password}
+                      onChange={(e) => setNewPanelist((prev) => ({ ...prev, password: e.target.value }))}
+                      className="form-input py-1.5 px-2.5 text-xs font-mono-code font-bold bg-white"
+                      required
+                    />
+                    <button
+                      type="submit"
+                      disabled={isCreatingPanelist}
+                      className="px-3 py-1.5 bg-[#15803D] hover:bg-[#14532D] text-white border-2 border-[#111827] rounded-xl text-xs font-black cursor-pointer disabled:opacity-60"
+                    >
+                      {isCreatingPanelist ? 'Menyimpan...' : 'Simpan Panelis Baru'}
+                    </button>
+                  </div>
+                </form>
+              )}
+
               <div className="bg-[#EFF6FF] border-2 border-[#111827] p-3 rounded-2xl text-xs font-semibold text-[#1E3A8A]">
-                Setiap panelis login lewat halaman <strong>/#admin</strong> dengan memilih akunnya (<strong>Panelis 1 – Panelis 11</strong>). Mereka <strong>hanya melihat Tab Leaderboard &amp; Wawancara</strong> berisi pendaftar yang ditugaskan kepadanya, tanpa bisa mengubah status final atau menghapus data.
+                Setiap panelis login lewat halaman <strong>/#admin</strong> dengan memilih akunnya. Mereka <strong>hanya melihat jadwal wawancara</strong> pendaftar yang ditugaskan kepadanya, tanpa bisa mengubah status final atau menghapus data.
               </div>
 
               {loading ? (

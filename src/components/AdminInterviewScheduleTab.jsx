@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Search,
   Users,
@@ -38,6 +38,18 @@ export default function AdminInterviewScheduleTab({
   const [blockFilter, setBlockFilter] = useState('ALL');
   const [panelistFilter, setPanelistFilter] = useState('ALL');
   const [progressFilter, setProgressFilter] = useState('ALL'); // 'ALL' | '0' | '1' | '2'
+  const [panelistOptions, setPanelistOptions] = useState(() => DEFAULT_PANELISTS);
+
+  useEffect(() => {
+    fetch('/api/admin/panelists?public=1', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json) => {
+        if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+          setPanelistOptions(json.data);
+        }
+      })
+      .catch(() => {});
+  }, [registrations]);
 
   const [editingCandidate, setEditingCandidate] = useState(null);
   const [editForm, setEditForm] = useState({
@@ -49,7 +61,7 @@ export default function AdminInterviewScheduleTab({
   const [isSavingSchedule, setIsSavingSchedule] = useState(false);
 
   const panelistLabelMap = {};
-  DEFAULT_PANELISTS.forEach((p) => {
+  panelistOptions.forEach((p) => {
     panelistLabelMap[p.username] = p.display_name;
   });
 
@@ -334,7 +346,7 @@ export default function AdminInterviewScheduleTab({
             className="bg-[#FEF9C3] border-2 border-[#111827] px-2.5 py-1.5 rounded-xl text-xs font-bold outline-none cursor-pointer"
           >
             <option value="ALL">Semua Panelis (1–11)</option>
-            {DEFAULT_PANELISTS.map((p) => (
+            {panelistOptions.map((p) => (
               <option key={p.username} value={p.username}>
                 {p.display_name} ({p.username})
               </option>
@@ -520,7 +532,7 @@ export default function AdminInterviewScheduleTab({
                     onChange={(e) => setEditForm((prev) => ({ ...prev, panelist_1: e.target.value }))}
                     className="form-input text-xs font-bold bg-white"
                   >
-                    {DEFAULT_PANELISTS.map((p) => (
+                    {panelistOptions.map((p) => (
                       <option key={p.username} value={p.username}>
                         {p.display_name}
                       </option>
@@ -535,7 +547,7 @@ export default function AdminInterviewScheduleTab({
                     className="form-input text-xs font-bold bg-white"
                   >
                     <option value="">— Tidak Ada (1 Panelis) —</option>
-                    {DEFAULT_PANELISTS.map((p) => (
+                    {panelistOptions.map((p) => (
                       <option key={p.username} value={p.username}>
                         {p.display_name}
                       </option>

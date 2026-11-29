@@ -144,9 +144,23 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   const panelistUsername = isPanelist ? authSession.username : null;
   const panelistDisplayName = isPanelist ? authSession.displayName || authSession.username : 'Admin Utama';
 
-  const [loginAccount, setLoginAccount] = useState('admin'); // 'admin' | 'panelis1' .. 'panelis11'
+  const [loginAccount, setLoginAccount] = useState('admin'); // 'admin' | 'panelis1' .. 'panelisN'
+  const [loginPanelists, setLoginPanelists] = useState(() => DEFAULT_PANELISTS);
   const [passwordInput, setPasswordInput] = useState('');
   const [loginError, setLoginError] = useState('');
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      fetch('/api/admin/panelists?public=1', { cache: 'no-store' })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((json) => {
+          if (json?.success && Array.isArray(json.data) && json.data.length > 0) {
+            setLoginPanelists(json.data);
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isAuthenticated]);
 
   const [registrations, setRegistrations] = useState([]);
   const [searchQuery, setSearchQuery] = useState('');
@@ -1571,8 +1585,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                 className="form-input text-xs font-black bg-[#EFF6FF] cursor-pointer"
               >
                 <option value="admin">Admin Utama (Akses Penuh)</option>
-                <optgroup label="Akun Panelis Wawancara (11 Panelis)">
-                  {DEFAULT_PANELISTS.map((p) => (
+                <optgroup label={`Akun Panelis Wawancara (${loginPanelists.length} Panelis)`}>
+                  {loginPanelists.map((p) => (
                     <option key={p.username} value={p.username}>
                       {p.display_name} ({p.username})
                     </option>
