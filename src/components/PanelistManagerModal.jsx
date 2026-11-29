@@ -72,13 +72,13 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
   useEffect(() => {
     if (isOpen) {
       fetchPanelists();
-      // Sync block pairs from existing DB assignments if present
+      // Sync block assignments from existing DB if present, else 1-panelist-per-10-candidates default
       const detected = {};
       DEFAULT_INTERVIEW_BLOCKS.forEach((b) => {
-        const sample = registrations.find((r) => r.interview_batch === b.batch && r.panelist_1 && r.panelist_2);
+        const sample = registrations.find((r) => r.interview_batch === b.batch && r.panelist_1);
         detected[b.batch] = {
           panelist_1: sample?.panelist_1 || b.panelist_1,
-          panelist_2: sample?.panelist_2 || b.panelist_2,
+          panelist_2: sample ? (sample.panelist_2 || '') : (b.panelist_2 || ''),
         };
       });
       setBlockPairs(detected);
@@ -137,22 +137,25 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
     }
   };
 
-  const handleApplyExcelPreset = async () => {
+  const handleApplyExcelPreset = async (useCleanDefault10PerPanelist = true) => {
     const ok = window.confirm(
-      `Terapkan jadwal wawancara untuk 100 pendaftar (10 Blok • 30 Nov – 2 Des 2026) sesuai pasangan 2 panelis per blok?\n\n` +
-        `Sistem akan mencocokkan nama + perguruan tinggi ke database dan otomatis menautkan jadwal & 2 panelisnya.`
+      `Terapkan jadwal wawancara untuk 100 pendaftar (10 Blok × 10 Pendaftar • 30 Nov – 2 Des 2026)?\n\n` +
+        `Setiap panelis (Panelis 1 – Panelis 10) akan mendapat tepat 10 pendaftar, dan Panelis 11 sebagai cadangan/standby.`
     );
     if (!ok) return;
 
     setIsApplyingPreset(true);
     setAssignReport(null);
     try {
-      const entriesWithCurrentPairs = INTERVIEW_SCHEDULE_PRESET.map((entry) => {
+      const entriesPayload = INTERVIEW_SCHEDULE_PRESET.map((entry) => {
+        if (useCleanDefault10PerPanelist) {
+          return { ...entry };
+        }
         const pair = blockPairs[entry.interview_batch];
         return {
           ...entry,
           panelist_1: pair?.panelist_1 || entry.panelist_1,
-          panelist_2: pair?.panelist_2 || entry.panelist_2,
+          panelist_2: pair?.panelist_2 !== undefined ? pair.panelist_2 : entry.panelist_2,
         };
       });
 
@@ -161,7 +164,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           action: 'assign_schedule',
-          entries: entriesWithCurrentPairs,
+          entries: entriesPayload,
         }),
       });
       const json = await res.json();
@@ -180,8 +183,8 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
 
   const handleSaveBlockPair = async (batch) => {
     const pair = blockPairs[batch];
-    if (!pair?.panelist_1 || !pair?.panelist_2) return;
-    if (pair.panelist_1 === pair.panelist_2) {
+    if (!pair?.panelist_1) return;
+    if (pair.panelist_2 && pair.panelist_1 === pair.panelist_2) {
       alert('Panelis 1 dan Panelis 2 dalam satu blok tidak boleh akun yang sama.');
       return;
     }
@@ -195,7 +198,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
           action: 'update_block_panelists',
           interview_batch: batch,
           panelist_1: pair.panelist_1,
-          panelist_2: pair.panelist_2,
+          panelist_2: pair.panelist_2 || '',
         }),
       });
       const json = await res.json();
@@ -382,7 +385,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                 <button
                   type="button"
                   disabled={isApplyingPreset}
-                  onClick={handleApplyExcelPreset}
+                  onClick={() => handleApplyExcelPreset(true)}
                   className="px-4 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#14532D] text-white border-2 border-[#111827] shadow-[3px_3px_0px_#111827] text-xs font-black flex items-center gap-1.5 shrink-0 cursor-pointer disabled:opacity-60"
                 >
                   {isApplyingPreset ? (
@@ -390,7 +393,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                   ) : (
                     <Zap className="w-4 h-4 text-[#FFD60A]" />
                   )}
-                  <span>{isApplyingPreset ? 'Memetakan...' : 'Terapkan Jadwal 100 Pendaftar'}</span>
+                  <span>{isApplyingPreset ? 'Memetakan...' : 'Terapkan Jadwal (10/Panelis)'}</span>
                 </button>
               </div>
 
@@ -427,14 +430,14 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                       <th className="p-2.5">Hari &amp; Tanggal</th>
                       <th className="p-2.5 text-center">No. Urut</th>
                       <th className="p-2.5 text-center">Di DB</th>
-                      <th className="p-2.5">Panelis 1</th>
-                      <th className="p-2.5">Panelis 2</th>
+                      <th className="p-2.5">Panelis Utama</th>
+                      <th className="p-2.5">Co-Panelis (Opsional)</th>
                       <th className="p-2.5 text-center">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-200 font-semibold">
                     {DEFAULT_INTERVIEW_BLOCKS.map((b) => {
-                      const pair = blockPairs[b.batch] || { panelist_1: b.panelist_1, panelist_2: b.panelist_2 };
+                      const pair = blockPairs[b.batch] || { panelist_1: b.panelist_1, panelist_2: b.panelist_2 || '' };
                       const dbCount = registrations.filter((r) => r.interview_batch === b.batch).length;
                       return (
                         <tr key={b.batch} className="hover:bg-[#FFFDF5]">
@@ -472,7 +475,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                           </td>
                           <td className="p-2.5">
                             <select
-                              value={pair.panelist_2}
+                              value={pair.panelist_2 || ''}
                               onChange={(e) =>
                                 setBlockPairs((prev) => ({
                                   ...prev,
@@ -481,6 +484,7 @@ export default function PanelistManagerModal({ isOpen, onClose, registrations, o
                               }
                               className="form-input py-1 px-2 text-xs font-bold bg-white"
                             >
+                              <option value="">— Opsional (1 Panelis) —</option>
                               {panelists.map((p) => (
                                 <option key={p.username} value={p.username}>
                                   {p.display_name} ({p.username})

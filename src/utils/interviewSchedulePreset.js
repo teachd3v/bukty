@@ -28,7 +28,7 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "range_label": "No. 1–10",
     "count": 10,
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "batch": "Blok 02",
@@ -36,8 +36,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Senin, 30 November 2026",
     "range_label": "No. 11–20",
     "count": 10,
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 03",
@@ -45,8 +45,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Selasa, 01 Desember 2026",
     "range_label": "No. 21–30",
     "count": 10,
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 04",
@@ -54,8 +54,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Selasa, 01 Desember 2026",
     "range_label": "No. 31–40",
     "count": 10,
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 05",
@@ -63,8 +63,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Selasa, 01 Desember 2026",
     "range_label": "No. 41–50",
     "count": 10,
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 06",
@@ -72,8 +72,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Selasa, 01 Desember 2026",
     "range_label": "No. 51–60",
     "count": 10,
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 07",
@@ -81,8 +81,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Rabu, 02 Desember 2026",
     "range_label": "No. 61–70",
     "count": 10,
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 08",
@@ -90,8 +90,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Rabu, 02 Desember 2026",
     "range_label": "No. 71–80",
     "count": 10,
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 09",
@@ -99,8 +99,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Rabu, 02 Desember 2026",
     "range_label": "No. 81–90",
     "count": 10,
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "batch": "Blok 10",
@@ -108,8 +108,8 @@ export const DEFAULT_INTERVIEW_BLOCKS = [
     "date_label": "Rabu, 02 Desember 2026",
     "range_label": "No. 91–100",
     "count": 10,
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   }
 ];
 
@@ -122,7 +122,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 2,
@@ -132,7 +132,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 3,
@@ -142,7 +142,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 4,
@@ -152,7 +152,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 5,
@@ -162,7 +162,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 6,
@@ -172,7 +172,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 7,
@@ -182,7 +182,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 8,
@@ -192,7 +192,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 9,
@@ -202,7 +202,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 10,
@@ -212,7 +212,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 01",
     "panelist_1": "panelis1",
-    "panelist_2": "panelis2"
+    "panelist_2": ""
   },
   {
     "no": 11,
@@ -221,8 +221,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 12,
@@ -231,8 +231,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 13,
@@ -241,8 +241,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 14,
@@ -251,8 +251,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 15,
@@ -261,8 +261,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 16,
@@ -271,8 +271,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 17,
@@ -281,8 +281,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 18,
@@ -291,8 +291,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 19,
@@ -301,8 +301,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 20,
@@ -311,8 +311,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-11-30",
     "date_label": "Senin, 30 November 2026",
     "interview_batch": "Blok 02",
-    "panelist_1": "panelis3",
-    "panelist_2": "panelis4"
+    "panelist_1": "panelis2",
+    "panelist_2": ""
   },
   {
     "no": 21,
@@ -321,8 +321,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 22,
@@ -331,8 +331,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 23,
@@ -341,8 +341,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 24,
@@ -351,8 +351,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 25,
@@ -361,8 +361,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 26,
@@ -371,8 +371,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 27,
@@ -381,8 +381,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 28,
@@ -391,8 +391,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 29,
@@ -401,8 +401,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 30,
@@ -411,8 +411,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 03",
-    "panelist_1": "panelis5",
-    "panelist_2": "panelis6"
+    "panelist_1": "panelis3",
+    "panelist_2": ""
   },
   {
     "no": 31,
@@ -421,8 +421,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 32,
@@ -431,8 +431,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 33,
@@ -441,8 +441,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 34,
@@ -451,8 +451,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 35,
@@ -461,8 +461,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 36,
@@ -471,8 +471,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 37,
@@ -481,8 +481,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 38,
@@ -491,8 +491,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 39,
@@ -501,8 +501,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 40,
@@ -511,8 +511,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 04",
-    "panelist_1": "panelis7",
-    "panelist_2": "panelis8"
+    "panelist_1": "panelis4",
+    "panelist_2": ""
   },
   {
     "no": 41,
@@ -521,8 +521,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 42,
@@ -531,8 +531,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 43,
@@ -541,8 +541,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 44,
@@ -551,8 +551,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 45,
@@ -561,8 +561,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 46,
@@ -571,8 +571,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 47,
@@ -581,8 +581,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 48,
@@ -591,8 +591,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 49,
@@ -601,8 +601,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 50,
@@ -611,8 +611,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 05",
-    "panelist_1": "panelis9",
-    "panelist_2": "panelis10"
+    "panelist_1": "panelis5",
+    "panelist_2": ""
   },
   {
     "no": 51,
@@ -621,8 +621,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 52,
@@ -631,8 +631,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 53,
@@ -641,8 +641,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 54,
@@ -651,8 +651,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 55,
@@ -661,8 +661,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 56,
@@ -671,8 +671,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 57,
@@ -681,8 +681,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 58,
@@ -691,8 +691,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 59,
@@ -701,8 +701,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 60,
@@ -711,8 +711,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-01",
     "date_label": "Selasa, 01 Desember 2026",
     "interview_batch": "Blok 06",
-    "panelist_1": "panelis11",
-    "panelist_2": "panelis1"
+    "panelist_1": "panelis6",
+    "panelist_2": ""
   },
   {
     "no": 61,
@@ -721,8 +721,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 62,
@@ -731,8 +731,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 63,
@@ -741,8 +741,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 64,
@@ -751,8 +751,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 65,
@@ -761,8 +761,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 66,
@@ -771,8 +771,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 67,
@@ -781,8 +781,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 68,
@@ -791,8 +791,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 69,
@@ -801,8 +801,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 70,
@@ -811,8 +811,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 07",
-    "panelist_1": "panelis2",
-    "panelist_2": "panelis3"
+    "panelist_1": "panelis7",
+    "panelist_2": ""
   },
   {
     "no": 71,
@@ -821,8 +821,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 72,
@@ -831,8 +831,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 73,
@@ -841,8 +841,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 74,
@@ -851,8 +851,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 75,
@@ -861,8 +861,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 76,
@@ -871,8 +871,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 77,
@@ -881,8 +881,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 78,
@@ -891,8 +891,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 79,
@@ -901,8 +901,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 80,
@@ -911,8 +911,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 08",
-    "panelist_1": "panelis4",
-    "panelist_2": "panelis5"
+    "panelist_1": "panelis8",
+    "panelist_2": ""
   },
   {
     "no": 81,
@@ -921,8 +921,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 82,
@@ -931,8 +931,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 83,
@@ -941,8 +941,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 84,
@@ -951,8 +951,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 85,
@@ -961,8 +961,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 86,
@@ -971,8 +971,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 87,
@@ -981,8 +981,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 88,
@@ -991,8 +991,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 89,
@@ -1001,8 +1001,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 90,
@@ -1011,8 +1011,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 09",
-    "panelist_1": "panelis6",
-    "panelist_2": "panelis7"
+    "panelist_1": "panelis9",
+    "panelist_2": ""
   },
   {
     "no": 91,
@@ -1021,8 +1021,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 92,
@@ -1031,8 +1031,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 93,
@@ -1041,8 +1041,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 94,
@@ -1051,8 +1051,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 95,
@@ -1061,8 +1061,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 96,
@@ -1071,8 +1071,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 97,
@@ -1081,8 +1081,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 98,
@@ -1091,8 +1091,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 99,
@@ -1101,8 +1101,8 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   },
   {
     "no": 100,
@@ -1111,7 +1111,7 @@ export const INTERVIEW_SCHEDULE_PRESET = [
     "interview_date": "2026-12-02",
     "date_label": "Rabu, 02 Desember 2026",
     "interview_batch": "Blok 10",
-    "panelist_1": "panelis8",
-    "panelist_2": "panelis9"
+    "panelist_1": "panelis10",
+    "panelist_2": ""
   }
 ];

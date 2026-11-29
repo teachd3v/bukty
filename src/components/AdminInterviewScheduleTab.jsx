@@ -66,12 +66,19 @@ export default function AdminInterviewScheduleTab({
         ? calculateSingleEvaluation(getPanelistEvaluationState(r.interview_json, r.panelist_2))
         : null;
 
+      const assignedPanelistsCount = (r.panelist_1 ? 1 : 0) + (r.panelist_2 ? 1 : 0) || 1;
+      const isFullyDone = interviewEval.assessedPanelistsCount >= assignedPanelistsCount;
+      const isPartialDone = interviewEval.assessedPanelistsCount > 0 && !isFullyDone;
+
       return {
         ...r,
         scores,
         interviewEval,
         p1Eval,
         p2Eval,
+        assignedPanelistsCount,
+        isFullyDone,
+        isPartialDone,
       };
     })
     .sort((a, b) => {
@@ -87,8 +94,8 @@ export default function AdminInterviewScheduleTab({
   // KPI metrics
   const totalPipeline = pipelineRows.length;
   const scheduledCount = pipelineRows.filter((r) => r.panelist_1 || r.panelist_2).length;
-  const done2Count = pipelineRows.filter((r) => r.interviewEval.assessedPanelistsCount >= 2).length;
-  const partial1Count = pipelineRows.filter((r) => r.interviewEval.assessedPanelistsCount === 1).length;
+  const done2Count = pipelineRows.filter((r) => r.isFullyDone).length;
+  const partial1Count = pipelineRows.filter((r) => r.isPartialDone).length;
   const pending0Count = pipelineRows.filter((r) => r.interviewEval.assessedPanelistsCount === 0).length;
 
   // Filtered list
@@ -103,8 +110,8 @@ export default function AdminInterviewScheduleTab({
       return false;
     }
     if (progressFilter === '0' && r.interviewEval.assessedPanelistsCount !== 0) return false;
-    if (progressFilter === '1' && r.interviewEval.assessedPanelistsCount !== 1) return false;
-    if (progressFilter === '2' && r.interviewEval.assessedPanelistsCount < 2) return false;
+    if (progressFilter === '1' && !r.isPartialDone) return false;
+    if (progressFilter === '2' && !r.isFullyDone) return false;
 
     const q = searchQuery.trim().toLowerCase();
     if (!q) return true;
@@ -424,7 +431,7 @@ export default function AdminInterviewScheduleTab({
                           {ev.isAssessed ? `${ev.totalWeightedScore} / 100` : 'Belum'}
                         </span>
                         <span className="text-[9px] font-black text-gray-600">
-                          {ev.assessedPanelistsCount}/2 Panelis
+                          {ev.assessedPanelistsCount}/{row.assignedPanelistsCount} Panelis
                         </span>
                       </div>
                     </td>
@@ -507,7 +514,7 @@ export default function AdminInterviewScheduleTab({
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="form-label text-xs">Panelis 1</label>
+                  <label className="form-label text-xs">Panelis Utama</label>
                   <select
                     value={editForm.panelist_1}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, panelist_1: e.target.value }))}
@@ -521,12 +528,13 @@ export default function AdminInterviewScheduleTab({
                   </select>
                 </div>
                 <div>
-                  <label className="form-label text-xs">Panelis 2</label>
+                  <label className="form-label text-xs">Co-Panelis (Opsional)</label>
                   <select
-                    value={editForm.panelist_2}
+                    value={editForm.panelist_2 || ''}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, panelist_2: e.target.value }))}
                     className="form-input text-xs font-bold bg-white"
                   >
+                    <option value="">— Tidak Ada (1 Panelis) —</option>
                     {DEFAULT_PANELISTS.map((p) => (
                       <option key={p.username} value={p.username}>
                         {p.display_name}
