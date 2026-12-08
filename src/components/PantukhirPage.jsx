@@ -1,6 +1,20 @@
-import React, { useState, useEffect } from 'react';
-import { FileText, Download, Clock, ArrowLeft, Trophy, Eye, Search, CheckCircle, Users, X } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import {
+  FileText,
+  Download,
+  Clock,
+  ArrowLeft,
+  Eye,
+  Search,
+  Users,
+  X,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+} from 'lucide-react';
 import { buildSiteSchedule, toWibIso } from '../utils/buktyConfig';
+
+const PAGE_SIZE = 10;
 
 export default function PantukhirPage() {
   const [loading, setLoading] = useState(true);
@@ -9,9 +23,22 @@ export default function PantukhirPage() {
   const [timeLeft, setTimeLeft] = useState(null);
   const [isReleased, setIsReleased] = useState(() => window.location.hash === '#bypasspantukhir');
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedProvince, setSelectedProvince] = useState('ALL');
+  const [currentPage, setCurrentPage] = useState(1);
+  const [showAll, setShowAll] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
+  const listRef = useRef(null);
 
   const schedule = buildSiteSchedule(config);
+  const isBypassMode = window.location.hash === '#bypasspantukhir';
+
+  useEffect(() => {
+    const prevTitle = document.title;
+    document.title = 'Pengumuman Pantukhir — BUKTY 2027';
+    return () => {
+      document.title = prevTitle;
+    };
+  }, []);
 
   useEffect(() => {
     const loadData = async () => {
@@ -74,16 +101,68 @@ export default function PantukhirPage() {
     return () => clearInterval(interval);
   }, [config]);
 
-  const getFilteredRecipients = () => {
+  useEffect(() => {
+    if (!previewFile) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setPreviewFile(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [previewFile]);
+
+  const provinceCounts = useMemo(() => {
+    const counts = new Map();
+    for (const r of recipients) {
+      const prov = (r.provinsi || '').trim();
+      if (!prov) continue;
+      counts.set(prov, (counts.get(prov) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
+      .map(([name, count]) => ({ name, count }));
+  }, [recipients]);
+
+  const filteredRecipients = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
-    if (!query) return recipients;
-    return recipients.filter(
-      (r) =>
+    return recipients.filter((r) => {
+      if (selectedProvince !== 'ALL' && (r.provinsi || '').trim() !== selectedProvince) {
+        return false;
+      }
+      if (!query) return true;
+      return (
         (r.nama || '').toLowerCase().includes(query) ||
         (r.perguruan_tinggi || '').toLowerCase().includes(query) ||
         (r.provinsi || '').toLowerCase().includes(query) ||
         (r.reg_id || '').toLowerCase().includes(query)
-    );
+      );
+    });
+  }, [recipients, searchQuery, selectedProvince]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedProvince]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRecipients.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const startIndex = filteredRecipients.length === 0 ? 0 : showAll ? 0 : (safePage - 1) * PAGE_SIZE;
+  const visibleRecipients = showAll
+    ? filteredRecipients
+    : filteredRecipients.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const hasActiveFilter = Boolean(searchQuery.trim() || selectedProvince !== 'ALL');
+
+  const handleResetFilters = () => {
+    setSearchQuery('');
+    setSelectedProvince('ALL');
+    setCurrentPage(1);
+  };
+
+  const handlePageChange = (nextPage) => {
+    const clamped = Math.max(1, Math.min(totalPages, nextPage));
+    setCurrentPage(clamped);
+    if (listRef.current && listRef.current.getBoundingClientRect().top < 0) {
+      listRef.current.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
   };
 
   if (loading) {
@@ -91,60 +170,68 @@ export default function PantukhirPage() {
       <div className="min-h-[60vh] flex items-center justify-center bg-[#FFFDF5] text-[#111827]">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-[#111827] border-t-[#FFD60A] rounded-full animate-spin"></div>
-          <span className="font-extrabold text-xs">Memuat pengumuman penerima BUKTY...</span>
+          <span className="font-extrabold text-xs">Memuat pengumuman...</span>
         </div>
       </div>
     );
   }
 
+  const hasSkFile = Boolean(config && config.pantukhir_file_url && config.pantukhir_file_url !== '#');
+  const hasWaUrl = Boolean(config?.wa_group_pantukhir_url);
+
   return (
-    <div className="min-h-[75vh] bg-[#FFFDF5] py-14 flex flex-col items-center text-[#111827] px-4">
-      <div className="max-w-4xl w-full space-y-8">
-        <div>
+    <div className="min-h-[75vh] bg-[#FFFDF5] py-6 sm:py-10 flex flex-col items-center text-[#111827] px-3 sm:px-4">
+      <div className="max-w-4xl w-full space-y-4 sm:space-y-5">
+        {/* Compact Top Row */}
+        <div className="flex items-center justify-between gap-2">
           <a
+            id="pantukhir-back-home"
             href="/"
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-black bg-white border-2 border-[#111827] rounded-xl hover:bg-[#EFF6FF] shadow-[2.5px_2.5px_0px_#111827] transition-all"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-black bg-white border-2 border-[#111827] rounded-xl hover:bg-[#EFF6FF] shadow-[2.5px_2.5px_0px_#111827] transition-all"
           >
             <ArrowLeft className="w-3.5 h-3.5" />
-            <span>Kembali ke Beranda</span>
+            <span>Beranda</span>
           </a>
+
+          {isBypassMode && (
+            <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#FEF9C3] border-2 border-[#111827] text-[11px] font-black text-[#111827] shadow-[2px_2px_0px_#111827]">
+              Preview Admin
+            </span>
+          )}
         </div>
 
-        {/* Header Title Card */}
-        <div className="bg-white border-[3px] border-[#111827] p-6 sm:p-8 rounded-3xl shadow-[6px_6px_0px_#111827] text-center space-y-4">
-          <div className="inline-flex items-center gap-2 bg-[#FFD60A] border-2 border-[#111827] px-4 py-1.5 rounded-full text-xs font-black shadow-[2px_2px_0px_#111827] uppercase">
-            <Trophy className="w-4 h-4 text-[#111827]" />
-            <span>PENGUMUMAN PENERIMA AKHIR (PANTUKHIR)</span>
-          </div>
-          <h1 className="text-2xl sm:text-3xl font-black font-heading tracking-wide leading-snug">
-            PENERIMA PROGRAM BANTUAN UKT YATIM
-            <br />
-            <span className="text-[#1D4ED8]">(BUKTY) PERIODE 2027</span>
-          </h1>
-          <p className="text-xs sm:text-sm text-gray-600 font-bold max-w-2xl mx-auto leading-relaxed">
-            Daftar resmi mahasiswa yang lolos Tahap Konfirmasi dan ditetapkan sebagai penerima Bantuan UKT Yatim selama 2 semester periode 2027 (Jadwal: {schedule.pantukhirDate}).
+        {/* Unified Hero Header */}
+        <header className="bg-white border-[2.5px] sm:border-[3px] border-[#111827] px-4 py-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-[4px_4px_0px_#111827] sm:shadow-[6px_6px_0px_#111827] text-center space-y-2">
+          <p className="text-[11px] font-black uppercase tracking-widest text-gray-500">
+            Pantukhir BUKTY 2027 • {schedule.pantukhirDate}
           </p>
-        </div>
-
-        {window.location.hash === '#bypasspantukhir' && (
-          <div className="bg-[#FEF9C3] border-2 border-[#111827] p-4 rounded-2xl text-center text-xs font-black text-[#111827] shadow-[3px_3px_0px_#111827]">
-            Mode Pintas (Bypass Preview Admin) aktif. Publik saat ini tetap melihat hitung mundur hingga waktu rilis tercapai.
-          </div>
-        )}
+          <h1 className="text-xl sm:text-3xl font-black font-heading tracking-wide leading-snug">
+            Penerima Bantuan UKT Yatim <span className="text-[#1D4ED8]">(BUKTY)</span>
+          </h1>
+          {isReleased ? (
+            <p className="text-xs sm:text-sm text-gray-600 font-bold leading-relaxed">
+              Selamat kepada <strong className="text-[#15803D]">{recipients.length} mahasiswa terpilih</strong> penerima bantuan UKT periode 2027.
+            </p>
+          ) : (
+            <p className="text-xs sm:text-sm text-gray-600 font-bold leading-relaxed">
+              Daftar resmi penerima bantuan UKT periode 2027.
+            </p>
+          )}
+        </header>
 
         {!isReleased ? (
-          <div className="bg-[#EFF6FF] border-[3px] border-[#111827] p-8 rounded-3xl shadow-[6px_6px_0px_#111827] text-center space-y-6">
+          /* Countdown Card */
+          <section className="bg-[#EFF6FF] border-[2.5px] sm:border-[3px] border-[#111827] p-6 sm:p-8 rounded-2xl sm:rounded-3xl shadow-[4px_4px_0px_#111827] sm:shadow-[6px_6px_0px_#111827] text-center space-y-5">
             <div className="w-12 h-12 rounded-2xl bg-[#1D4ED8] text-[#FFD60A] border-2 border-[#111827] flex items-center justify-center mx-auto shadow-[3px_3px_0px_#111827]">
               <Clock className="w-6 h-6" />
             </div>
 
-            <div className="space-y-2">
-              <h3 className="font-extrabold text-sm text-gray-600 uppercase tracking-wide">
-                Pengumuman Penerima BUKTY akan dibuka dalam:
-              </h3>
+            <div className="space-y-1.5">
+              <h2 className="font-extrabold text-sm text-gray-700 uppercase tracking-wide">
+                Pengumuman Dibuka Dalam
+              </h2>
               {config && config.pantukhir_publish_time ? (
                 <p className="text-xs text-[#1D4ED8] font-black font-mono-code">
-                  Jadwal Rilis:{' '}
                   {new Date(toWibIso(config.pantukhir_publish_time, '', '00')).toLocaleString('id-ID', {
                     dateStyle: 'long',
                     timeStyle: 'short',
@@ -153,9 +240,7 @@ export default function PantukhirPage() {
                   WIB
                 </p>
               ) : (
-                <p className="text-xs text-gray-500 font-bold italic">
-                  Jadwal rilis Pantukhir sedang disiapkan oleh panitia ({schedule.pantukhirDate}).
-                </p>
+                <p className="text-xs text-gray-500 font-bold">Jadwal rilis: {schedule.pantukhirDate}</p>
               )}
             </div>
 
@@ -179,181 +264,335 @@ export default function PantukhirPage() {
                 ))}
               </div>
             )}
-          </div>
+          </section>
         ) : (
-          <div className="space-y-6">
-            <div className="bg-[#DCFCE7] border-2 border-[#15803D] p-4 rounded-2xl shadow-[4px_4px_0px_#15803D] text-center font-extrabold text-xs text-[#15803D]">
-              Selamat kepada {recipients.length} Mahasiswa Penerima Program Bantuan UKT Yatim (BUKTY) Terpilih!
-            </div>
+          <div className="space-y-4 sm:space-y-5">
+            {/* Compact Action Strip (SK + WhatsApp) */}
+            {(hasSkFile || hasWaUrl) && (
+              <div className={`grid grid-cols-1 ${hasSkFile && hasWaUrl ? 'sm:grid-cols-2' : ''} gap-3`}>
+                {hasSkFile && (
+                  <div className="bg-white border-[2.5px] border-[#111827] p-3.5 sm:p-4 rounded-2xl shadow-[4px_4px_0px_#111827] flex flex-col justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] border-2 border-[#111827] flex items-center justify-center shadow-[2px_2px_0px_#111827] shrink-0">
+                        <FileText className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="font-black text-xs sm:text-sm text-[#111827] leading-snug">
+                          SK Penetapan Penerima (PDF)
+                        </h2>
+                        <p className="text-[11px] text-gray-500 font-semibold">Dokumen resmi kelulusan BUKTY 2027</p>
+                      </div>
+                    </div>
 
-            {/* SK Download Card */}
-            {config && config.pantukhir_file_url && config.pantukhir_file_url !== '#' && (
-              <div className="bg-white border-[2.5px] border-[#111827] p-5 rounded-3xl shadow-[5px_5px_0px_#111827] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#DBEAFE] text-[#1D4ED8] border-2 border-[#111827] flex items-center justify-center shadow-[2px_2px_0px_#111827] shrink-0">
-                    <FileText className="w-5 h-5" />
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        id="pantukhir-preview-sk"
+                        type="button"
+                        onClick={() =>
+                          setPreviewFile({
+                            title: 'SK Penetapan Penerima (PDF)',
+                            url: config.pantukhir_file_url,
+                          })
+                        }
+                        className="btn-secondary !py-2 !px-3 !text-xs w-full"
+                      >
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>Pratinjau</span>
+                      </button>
+
+                      <a
+                        id="pantukhir-download-sk"
+                        href={config.pantukhir_file_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="btn-yellow !py-2 !px-3 !text-xs w-full"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        <span>Unduh SK</span>
+                      </a>
+                    </div>
                   </div>
-                  <div>
-                    <h4 className="font-extrabold text-[11px] text-gray-500 uppercase tracking-wide">
-                      Surat Keputusan Resmi
-                    </h4>
-                    <h3 className="font-black text-sm text-[#111827] leading-snug mt-0.5">
-                      SK Penetapan Penerima Program BUKTY 2027
-                    </h3>
-                    <p className="text-[10px] text-gray-500 font-bold font-mono-code mt-0.5">
-                      {config.pantukhir_file_name}
-                    </p>
+                )}
+
+                {hasWaUrl && (
+                  <div className="bg-white border-[2.5px] border-[#111827] p-3.5 sm:p-4 rounded-2xl shadow-[4px_4px_0px_#15803D] flex flex-col justify-between gap-3">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-9 h-9 rounded-xl bg-[#DCFCE7] text-[#15803D] border-2 border-[#111827] flex items-center justify-center shadow-[2px_2px_0px_#111827] shrink-0">
+                        <Users className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <h2 className="font-black text-xs sm:text-sm text-[#111827] leading-snug">
+                          Grup WhatsApp Penerima
+                        </h2>
+                        <p className="text-[11px] text-gray-600 font-semibold leading-snug">
+                          Kesepakatan {schedule.agreementDate} • Pencairan {schedule.paymentDate}
+                        </p>
+                      </div>
+                    </div>
+
+                    <a
+                      id="pantukhir-join-wa"
+                      href={config.wa_group_pantukhir_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white border-2 border-[#111827] py-2 px-4 rounded-xl text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full"
+                    >
+                      <Users className="w-3.5 h-3.5" />
+                      <span>Gabung Grup WA</span>
+                    </a>
                   </div>
+                )}
+              </div>
+            )}
+
+            {/* Recipient List Card */}
+            <section
+              ref={listRef}
+              className="bg-white border-[2.5px] sm:border-[3px] border-[#111827] rounded-2xl sm:rounded-3xl shadow-[4px_4px_0px_#111827] sm:shadow-[6px_6px_0px_#111827] overflow-hidden scroll-mt-4"
+            >
+              {/* Search & Filter Bar */}
+              <div className="bg-[#EFF6FF] p-3 sm:p-4 border-b-2 border-[#111827] space-y-2.5">
+                <div className="flex flex-col sm:flex-row gap-2">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                    <input
+                      id="pantukhir-search"
+                      type="search"
+                      placeholder="Cari nama, kampus, provinsi, atau no. reg..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="form-input !py-2 !pl-9 !pr-9 !text-xs sm:!text-sm font-bold [&::-webkit-search-cancel-button]:hidden"
+                    />
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery('')}
+                        aria-label="Hapus pencarian"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-[#111827] rounded-md cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+
+                  {provinceCounts.length > 1 && (
+                    <select
+                      id="pantukhir-province-filter"
+                      aria-label="Filter berdasarkan provinsi"
+                      value={selectedProvince}
+                      onChange={(e) => setSelectedProvince(e.target.value)}
+                      className="form-select !py-2 !text-xs sm:!text-sm font-bold sm:w-52 shrink-0 cursor-pointer"
+                    >
+                      <option value="ALL">Semua Provinsi ({recipients.length})</option>
+                      {provinceCounts.map((p) => (
+                        <option key={p.name} value={p.name}>
+                          {p.name} ({p.count})
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
 
-                <div className="flex flex-col sm:flex-row gap-2 w-full sm:w-auto shrink-0">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-gray-600">
+                  <div className="flex items-center gap-2">
+                    <span>
+                      {filteredRecipients.length === 0
+                        ? '0 penerima'
+                        : `Menampilkan ${startIndex + 1}–${startIndex + visibleRecipients.length} dari ${filteredRecipients.length} penerima`}
+                    </span>
+                    {hasActiveFilter && (
+                      <button
+                        type="button"
+                        onClick={handleResetFilters}
+                        className="text-[#1D4ED8] hover:underline font-black cursor-pointer"
+                      >
+                        Reset
+                      </button>
+                    )}
+                  </div>
+
+                  {filteredRecipients.length > PAGE_SIZE && (
+                    <button
+                      id="pantukhir-toggle-all"
+                      type="button"
+                      onClick={() => setShowAll((prev) => !prev)}
+                      className="text-[#1D4ED8] hover:underline font-black cursor-pointer"
+                    >
+                      {showAll ? `Per Halaman (${PAGE_SIZE})` : `Lihat Semua (${filteredRecipients.length})`}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              {/* Empty State */}
+              {filteredRecipients.length === 0 ? (
+                <div className="py-10 px-4 text-center space-y-2.5">
+                  <p className="text-xs sm:text-sm text-gray-500 font-bold">
+                    Tidak ditemukan penerima untuk pencarian ini.
+                  </p>
+                  {hasActiveFilter && (
+                    <button
+                      type="button"
+                      onClick={handleResetFilters}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#FFD60A] border-2 border-[#111827] text-xs font-black shadow-[2px_2px_0px_#111827] cursor-pointer"
+                    >
+                      Reset Filter
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <>
+                  {/* Mobile Compact List (Zero Horizontal Scroll) */}
+                  <ul className="md:hidden divide-y divide-[#111827]/15 bg-white">
+                    {visibleRecipients.map((item, index) => (
+                      <li key={item.reg_id} className="px-3.5 py-3 flex items-start gap-2.5">
+                        <span className="w-6 pt-0.5 text-[11px] font-black font-mono-code text-gray-400 text-right shrink-0">
+                          {String(startIndex + index + 1).padStart(2, '0')}
+                        </span>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-black text-[13px] text-[#111827] leading-snug break-words">
+                            {item.nama}
+                          </p>
+                          <p className="text-xs font-semibold text-gray-600 leading-snug mt-0.5 break-words">
+                            {item.perguruan_tinggi}
+                          </p>
+                          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-[11px]">
+                            <span className="font-mono-code font-bold text-[#1D4ED8]">{item.reg_id}</span>
+                            {item.provinsi && (
+                              <>
+                                <span className="text-gray-300">•</span>
+                                <span className="font-semibold text-gray-500">{item.provinsi}</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
+                      </li>
+                    ))}
+                  </ul>
+
+                  {/* Desktop Clean Table (5 Columns) */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="bg-[#FFFDF5] border-b-2 border-[#111827] text-gray-600 font-black uppercase text-[10px]">
+                          <th className="py-2.5 px-4 w-12 text-center border-r-2 border-[#111827]">No</th>
+                          <th className="py-2.5 px-4 border-r-2 border-[#111827]">Nama Lengkap</th>
+                          <th className="py-2.5 px-4 border-r-2 border-[#111827]">Perguruan Tinggi</th>
+                          <th className="py-2.5 px-4 border-r-2 border-[#111827]">Provinsi</th>
+                          <th className="py-2.5 px-4 w-44">No. Registrasi</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#111827]/15 bg-white">
+                        {visibleRecipients.map((item, index) => (
+                          <tr key={item.reg_id} className="hover:bg-[#EFF6FF]/60 font-semibold text-gray-700 transition-colors">
+                            <td className="py-2.5 px-4 text-center border-r border-[#111827]/10 font-mono-code text-gray-400">
+                              {startIndex + index + 1}
+                            </td>
+                            <td className="py-2.5 px-4 border-r border-[#111827]/10 text-[#111827] font-black">
+                              {item.nama}
+                            </td>
+                            <td className="py-2.5 px-4 border-r border-[#111827]/10">{item.perguruan_tinggi}</td>
+                            <td className="py-2.5 px-4 border-r border-[#111827]/10">{item.provinsi || '-'}</td>
+                            <td className="py-2.5 px-4 font-mono-code text-[#1D4ED8] font-bold whitespace-nowrap">
+                              {item.reg_id}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {/* Pagination Controls */}
+              {!showAll && totalPages > 1 && (
+                <div className="bg-[#FFFDF5] px-3 sm:px-4 py-2.5 border-t-2 border-[#111827] flex items-center justify-between gap-2">
                   <button
-                    onClick={() =>
-                      setPreviewFile({
-                        title: 'SK Penetapan Penerima Program BUKTY',
-                        url: config.pantukhir_file_url,
-                      })
-                    }
-                    className="btn-secondary py-2 px-3.5 text-xs w-full sm:w-auto"
+                    type="button"
+                    onClick={() => handlePageChange(safePage - 1)}
+                    disabled={safePage <= 1}
+                    aria-label="Halaman sebelumnya"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-black cursor-pointer transition-colors"
                   >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>Pratinjau SK</span>
+                    <ChevronLeft className="w-3.5 h-3.5" />
+                    <span className="hidden sm:inline">Sebelumnya</span>
                   </button>
 
-                  <a
-                    href={config.pantukhir_file_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="btn-yellow py-2 px-3.5 text-xs w-full sm:w-auto"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Unduh SK</span>
-                  </a>
-                </div>
-              </div>
-            )}
-
-            {/* Winner List Table */}
-            <div className="bg-white border-[3px] border-[#111827] rounded-3xl shadow-[6px_6px_0px_#111827] overflow-hidden">
-              <div className="bg-[#EFF6FF] p-4 border-b-2 border-[#111827] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <h3 className="font-extrabold text-sm text-[#111827] flex items-center gap-2 shrink-0">
-                  <CheckCircle className="w-4 h-4 text-[#15803D]" />
-                  <span>Daftar Penerima BUKTY ({getFilteredRecipients().length} Mahasiswa)</span>
-                </h3>
-
-                <div className="relative w-full sm:w-64 shrink-0">
-                  <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-gray-400" />
-                  <input
-                    type="text"
-                    placeholder="Cari Nama / Kampus / Provinsi..."
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    className="form-input pl-8 pr-3 py-1.5 text-xs font-bold w-full"
-                  />
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead>
-                    <tr className="bg-[#FFFDF5] border-b-2 border-[#111827] text-gray-600 font-black uppercase text-[10px]">
-                      <th className="py-3 px-4 w-14 text-center border-r-2 border-[#111827]">No.</th>
-                      <th className="py-3 px-4 w-44 border-r-2 border-[#111827]">No. Registrasi</th>
-                      <th className="py-3 px-4 border-r-2 border-[#111827]">Nama Lengkap</th>
-                      <th className="py-3 px-4 border-r-2 border-[#111827]">Perguruan Tinggi Negeri</th>
-                      <th className="py-3 px-4 border-r-2 border-[#111827]">Provinsi</th>
-                      <th className="py-3 px-4 text-center">Status</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y-2 divide-[#111827]/10 bg-white">
-                    {getFilteredRecipients().length === 0 ? (
-                      <tr>
-                        <td colSpan={6} className="py-12 text-center text-gray-500 font-bold">
-                          Tidak ditemukan data penerima yang sesuai.
-                        </td>
-                      </tr>
-                    ) : (
-                      getFilteredRecipients().map((item, index) => (
-                        <tr key={item.reg_id} className="hover:bg-[#EFF6FF]/60 font-bold text-gray-700 transition-colors">
-                          <td className="py-3.5 px-4 text-center border-r-2 border-[#111827]/10 font-mono-code text-gray-400">
-                            {index + 1}
-                          </td>
-                          <td className="py-3.5 px-4 border-r-2 border-[#111827]/10 font-mono-code text-[#1D4ED8] font-black">
-                            {item.reg_id}
-                          </td>
-                          <td className="py-3.5 px-4 border-r-2 border-[#111827]/10 uppercase text-[#111827] font-black">
-                            {item.nama}
-                          </td>
-                          <td className="py-3.5 px-4 border-r-2 border-[#111827]/10">{item.perguruan_tinggi}</td>
-                          <td className="py-3.5 px-4 border-r-2 border-[#111827]/10">{item.provinsi || '-'}</td>
-                          <td className="py-3.5 px-4 text-center">
-                            <span className="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-black bg-[#DBEAFE] text-[#1E3A8A] border border-[#1D4ED8]">
-                              Penerima BUKTY
-                            </span>
-                          </td>
-                        </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-
-            {/* Dynamic WhatsApp Coordination Banner */}
-            {config?.wa_group_pantukhir_url && (
-              <div className="bg-white border-[3px] border-[#111827] p-6 rounded-3xl shadow-[5px_5px_0px_#15803D] space-y-4">
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 rounded-xl bg-[#DCFCE7] text-[#15803D] border-2 border-[#111827] flex items-center justify-center shadow-[2px_2px_0px_#111827] shrink-0">
-                    <Users className="w-5 h-5" />
+                  <div className="flex items-center gap-1 flex-wrap justify-center">
+                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
+                      const isActive = pageNum === safePage;
+                      return (
+                        <button
+                          key={pageNum}
+                          type="button"
+                          onClick={() => handlePageChange(pageNum)}
+                          aria-current={isActive ? 'page' : undefined}
+                          className={`min-w-[34px] h-[34px] px-2 rounded-lg border-2 font-black text-xs cursor-pointer transition-all ${
+                            isActive
+                              ? 'bg-[#1D4ED8] text-white border-[#111827] shadow-[2px_2px_0px_#111827]'
+                              : 'bg-white text-[#111827] border-[#111827]/30 hover:border-[#111827] hover:bg-[#EFF6FF]'
+                          }`}
+                        >
+                          {pageNum}
+                        </button>
+                      );
+                    })}
                   </div>
-                  <div>
-                    <h4 className="font-extrabold text-[#15803D] text-xs uppercase tracking-wide">
-                      KESEPAKATAN BANTUAN ({schedule.agreementDate.toUpperCase()})
-                    </h4>
-                    <h3 className="font-black text-sm text-[#111827] mt-0.5">
-                      Gabung Grup WhatsApp Penerima Program BUKTY
-                    </h3>
-                  </div>
-                </div>
-                <p className="text-xs text-gray-600 font-bold leading-relaxed">
-                  Bagi seluruh mahasiswa yang dinyatakan <strong>Diterima sebagai Penerima BUKTY</strong>, segera bergabung ke grup WhatsApp resmi panitia untuk penandatanganan Kesepakatan Bantuan ({schedule.agreementDate}) dan proses Pembayaran UKT ({schedule.paymentDate}).
-                </p>
-                <div>
-                  <a
-                    href={config.wa_group_pantukhir_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white border-2 border-[#111827] py-3 px-6 rounded-xl text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full sm:w-auto"
+
+                  <button
+                    type="button"
+                    onClick={() => handlePageChange(safePage + 1)}
+                    disabled={safePage >= totalPages}
+                    aria-label="Halaman berikutnya"
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-black cursor-pointer transition-colors"
                   >
-                    <span>Gabung Grup WhatsApp Penerima BUKTY</span>
-                  </a>
+                    <span className="hidden sm:inline">Berikutnya</span>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                  </button>
                 </div>
-              </div>
-            )}
+              )}
+            </section>
           </div>
         )}
       </div>
 
-      {/* Preview Modal */}
+      {/* Mobile-Friendly PDF Preview Modal */}
       {previewFile && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-white border-[3px] border-[#111827] w-full max-w-5xl h-[85vh] rounded-3xl overflow-hidden shadow-[8px_8px_0px_#111827] flex flex-col text-[#111827]">
-            <div className="bg-[#EFF6FF] p-4 border-b-2 border-[#111827] flex items-center justify-between shrink-0">
-              <h3 className="font-extrabold text-xs sm:text-sm text-[#111827] truncate pr-4">
-                Pratinjau: {previewFile.title}
-              </h3>
-              <button
-                onClick={() => setPreviewFile(null)}
-                className="p-1.5 bg-white border-2 border-[#111827] rounded-lg hover:bg-[#FFD60A] transition-colors cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+        <div
+          className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            className="bg-white border-[3px] border-[#111827] w-full max-w-5xl h-[88vh] rounded-2xl sm:rounded-3xl overflow-hidden shadow-[8px_8px_0px_#111827] flex flex-col text-[#111827]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="bg-[#EFF6FF] px-3 sm:px-4 py-3 border-b-2 border-[#111827] flex items-center justify-between gap-2 shrink-0">
+              <h3 className="font-extrabold text-xs sm:text-sm text-[#111827] truncate">{previewFile.title}</h3>
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={previewFile.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[11px] font-black shadow-[2px_2px_0px_#111827] hover:bg-[#EAB308] transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>Buka PDF</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFile(null)}
+                  aria-label="Tutup pratinjau"
+                  className="p-1.5 bg-white border-2 border-[#111827] rounded-lg hover:bg-[#FFD60A] transition-colors cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
             <div className="flex-grow bg-gray-100 p-2 sm:p-4">
               <iframe
                 src={previewFile.url}
-                className="w-full h-full border-none rounded-2xl bg-white"
-                title="Pratinjau Dokumen"
+                className="w-full h-full border-none rounded-xl sm:rounded-2xl bg-white"
+                title={previewFile.title}
               />
             </div>
           </div>
