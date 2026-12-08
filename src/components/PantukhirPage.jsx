@@ -10,6 +10,7 @@ import {
   X,
   ChevronLeft,
   ChevronRight,
+  ChevronDown,
   ExternalLink,
 } from 'lucide-react';
 import { buildSiteSchedule, toWibIso } from '../utils/buktyConfig';
@@ -24,6 +25,7 @@ export default function PantukhirPage() {
   const [isReleased, setIsReleased] = useState(() => window.location.hash === '#bypasspantukhir');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedProvince, setSelectedProvince] = useState('ALL');
+  const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
   const [showAll, setShowAll] = useState(false);
   const [previewFile, setPreviewFile] = useState(null);
@@ -122,10 +124,25 @@ export default function PantukhirPage() {
       .map(([name, count]) => ({ name, count }));
   }, [recipients]);
 
+  const campusCounts = useMemo(() => {
+    const counts = new Map();
+    for (const r of recipients) {
+      const campus = (r.perguruan_tinggi || '').trim();
+      if (!campus) continue;
+      counts.set(campus, (counts.get(campus) || 0) + 1);
+    }
+    return Array.from(counts.entries())
+      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
+      .map(([name, count]) => ({ name, count }));
+  }, [recipients]);
+
   const filteredRecipients = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
     return recipients.filter((r) => {
       if (selectedProvince !== 'ALL' && (r.provinsi || '').trim() !== selectedProvince) {
+        return false;
+      }
+      if (selectedCampus !== 'ALL' && (r.perguruan_tinggi || '').trim() !== selectedCampus) {
         return false;
       }
       if (!query) return true;
@@ -136,11 +153,11 @@ export default function PantukhirPage() {
         (r.reg_id || '').toLowerCase().includes(query)
       );
     });
-  }, [recipients, searchQuery, selectedProvince]);
+  }, [recipients, searchQuery, selectedProvince, selectedCampus]);
 
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedProvince]);
+  }, [searchQuery, selectedProvince, selectedCampus]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRecipients.length / PAGE_SIZE));
   const safePage = Math.min(currentPage, totalPages);
@@ -149,11 +166,14 @@ export default function PantukhirPage() {
     ? filteredRecipients
     : filteredRecipients.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
-  const hasActiveFilter = Boolean(searchQuery.trim() || selectedProvince !== 'ALL');
+  const hasActiveFilter = Boolean(
+    searchQuery.trim() || selectedProvince !== 'ALL' || selectedCampus !== 'ALL'
+  );
 
   const handleResetFilters = () => {
     setSearchQuery('');
     setSelectedProvince('ALL');
+    setSelectedCampus('ALL');
     setCurrentPage(1);
   };
 
@@ -294,7 +314,7 @@ export default function PantukhirPage() {
                             url: config.pantukhir_file_url,
                           })
                         }
-                        className="btn-secondary !py-2 !px-3 !text-xs w-full"
+                        className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] text-[#111827] text-xs font-black shadow-[3px_3px_0px_#111827] transition-all cursor-pointer w-full"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Pratinjau</span>
@@ -305,7 +325,7 @@ export default function PantukhirPage() {
                         href={config.pantukhir_file_url}
                         target="_blank"
                         rel="noreferrer"
-                        className="btn-yellow !py-2 !px-3 !text-xs w-full"
+                        className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl border-2 border-[#111827] bg-[#FFD60A] hover:bg-[#EAB308] text-[#111827] text-xs font-black shadow-[3px_3px_0px_#111827] transition-all cursor-pointer w-full"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>Unduh SK</span>
@@ -335,7 +355,7 @@ export default function PantukhirPage() {
                       href={config.wa_group_pantukhir_url}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-2 bg-[#16A34A] hover:bg-[#15803D] text-white border-2 border-[#111827] py-2 px-4 rounded-xl text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border-2 border-[#111827] bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full"
                     >
                       <Users className="w-3.5 h-3.5" />
                       <span>Gabung Grup WA</span>
@@ -352,46 +372,100 @@ export default function PantukhirPage() {
             >
               {/* Search & Filter Bar */}
               <div className="bg-[#EFF6FF] p-3 sm:p-4 border-b-2 border-[#111827] space-y-2.5">
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <div className="relative flex-1">
-                    <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                    <input
-                      id="pantukhir-search"
-                      type="search"
-                      placeholder="Cari nama, kampus, provinsi, atau no. reg..."
-                      value={searchQuery}
-                      onChange={(e) => setSearchQuery(e.target.value)}
-                      className="form-input !py-2 !pl-9 !pr-9 !text-xs sm:!text-sm font-bold [&::-webkit-search-cancel-button]:hidden"
-                    />
-                    {searchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setSearchQuery('')}
-                        aria-label="Hapus pencarian"
-                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-[#111827] rounded-md cursor-pointer"
-                      >
-                        <X className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
+                {(() => {
+                  const showCampusFilter = campusCounts.length > 1;
+                  const showProvinceFilter = provinceCounts.length > 1;
+                  const searchMdSpan =
+                    showCampusFilter && showProvinceFilter
+                      ? 'md:col-span-5'
+                      : showCampusFilter
+                      ? 'md:col-span-8'
+                      : showProvinceFilter
+                      ? 'md:col-span-9'
+                      : 'md:col-span-12';
 
-                  {provinceCounts.length > 1 && (
-                    <select
-                      id="pantukhir-province-filter"
-                      aria-label="Filter berdasarkan provinsi"
-                      value={selectedProvince}
-                      onChange={(e) => setSelectedProvince(e.target.value)}
-                      className="form-select !py-2 !text-xs sm:!text-sm font-bold sm:w-52 shrink-0 cursor-pointer"
-                    >
-                      <option value="ALL">Semua Provinsi ({recipients.length})</option>
-                      {provinceCounts.map((p) => (
-                        <option key={p.name} value={p.name}>
-                          {p.name} ({p.count})
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                </div>
+                  return (
+                    <div className="grid grid-cols-2 md:grid-cols-12 gap-2">
+                      <div className={`relative col-span-2 ${searchMdSpan}`}>
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                        <input
+                          id="pantukhir-search"
+                          type="search"
+                          placeholder="Cari nama atau no. reg..."
+                          value={searchQuery}
+                          onChange={(e) => setSearchQuery(e.target.value)}
+                          className="w-full h-10 pl-9 pr-8 rounded-xl border-2 border-[#111827] bg-white text-xs sm:text-[13px] font-bold text-[#111827] placeholder:text-gray-400 placeholder:font-semibold outline-none focus:border-[#1D4ED8] focus:bg-[#FEFCE8] focus:shadow-[3px_3px_0px_#1D4ED8] transition-all [&::-webkit-search-cancel-button]:hidden"
+                        />
+                        {searchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchQuery('')}
+                            aria-label="Hapus pencarian"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-[#111827] rounded-md cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      {showCampusFilter && (
+                        <div
+                          className={`relative min-w-0 ${
+                            showProvinceFilter ? 'col-span-1' : 'col-span-2'
+                          } md:col-span-4`}
+                        >
+                          <select
+                            id="pantukhir-campus-filter"
+                            aria-label="Filter berdasarkan kampus"
+                            value={selectedCampus}
+                            onChange={(e) => setSelectedCampus(e.target.value)}
+                            className={`w-full h-10 pl-3 pr-8 rounded-xl border-2 text-xs font-bold outline-none focus:border-[#1D4ED8] focus:bg-[#FEFCE8] focus:shadow-[3px_3px_0px_#1D4ED8] transition-all appearance-none truncate cursor-pointer ${
+                              selectedCampus !== 'ALL'
+                                ? 'bg-[#FEFCE8] border-[#1D4ED8] text-[#1D4ED8]'
+                                : 'bg-white border-[#111827] text-[#111827]'
+                            }`}
+                          >
+                            <option value="ALL">Semua Kampus ({campusCounts.length})</option>
+                            {campusCounts.map((c) => (
+                              <option key={c.name} value={c.name}>
+                                {c.name} ({c.count})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+                        </div>
+                      )}
+
+                      {showProvinceFilter && (
+                        <div
+                          className={`relative min-w-0 ${
+                            showCampusFilter ? 'col-span-1' : 'col-span-2'
+                          } md:col-span-3`}
+                        >
+                          <select
+                            id="pantukhir-province-filter"
+                            aria-label="Filter berdasarkan provinsi"
+                            value={selectedProvince}
+                            onChange={(e) => setSelectedProvince(e.target.value)}
+                            className={`w-full h-10 pl-3 pr-8 rounded-xl border-2 text-xs font-bold outline-none focus:border-[#1D4ED8] focus:bg-[#FEFCE8] focus:shadow-[3px_3px_0px_#1D4ED8] transition-all appearance-none truncate cursor-pointer ${
+                              selectedProvince !== 'ALL'
+                                ? 'bg-[#FEFCE8] border-[#1D4ED8] text-[#1D4ED8]'
+                                : 'bg-white border-[#111827] text-[#111827]'
+                            }`}
+                          >
+                            <option value="ALL">Semua Provinsi ({provinceCounts.length})</option>
+                            {provinceCounts.map((p) => (
+                              <option key={p.name} value={p.name}>
+                                {p.name} ({p.count})
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-gray-600">
                   <div className="flex items-center gap-2">
