@@ -56,8 +56,108 @@ import {
   rankInterviewCandidates,
 } from '../utils/buktyConfig';
 import { DEFAULT_PANELISTS, INTERVIEW_DATES } from '../utils/interviewSchedulePreset';
+import {
+  PANTUKHIR_RECIPIENTS_PRESET,
+  normalizePantukhirText,
+  compactPantukhirText,
+} from '../utils/pantukhirRecipientsPreset';
 import PanelistManagerModal from './PanelistManagerModal';
 import AdminInterviewScheduleTab from './AdminInterviewScheduleTab';
+
+const PANTUKHIR_CAMPUS_STOP_WORDS = new Set([
+  'universitas',
+  'institut',
+  'politeknik',
+  'negeri',
+  'islam',
+  'agama',
+  'uin',
+  'iain',
+  'stain',
+  'dan',
+  'di',
+]);
+
+function matchPantukhirEntry(entry, regs, usedIds = new Set()) {
+  const targetName = normalizePantukhirText(entry?.nama);
+  const targetCompact = compactPantukhirText(entry?.nama);
+  const targetCampus = normalizePantukhirText(entry?.perguruan_tinggi);
+  const available = regs.filter((r) => !usedIds.has(r.id));
+
+  const isNameMatch = (regNama) =>
+    normalizePantukhirText(regNama) === targetName ||
+    (targetCompact && compactPantukhirText(regNama) === targetCompact);
+
+  const prio = (r) =>
+    ((r.interview_batch || '').trim() ? 4 : 0) +
+    (['Diterima', 'Lolos Administrasi', 'Cadangan'].includes(r.status_seleksi) ? 2 : 0);
+
+  const pickBest = (list) => {
+    if (!list || list.length === 0) return null;
+    return [...list].sort((a, b) => prio(b) - prio(a) || (a.id || 0) - (b.id || 0))[0];
+  };
+
+  let found = pickBest(
+    available.filter(
+      (r) => isNameMatch(r.nama) && normalizePantukhirText(r.perguruan_tinggi) === targetCampus
+    )
+  );
+
+  if (!found && targetCampus) {
+    found = pickBest(
+      available.filter((r) => {
+        if (!isNameMatch(r.nama)) return false;
+        const candCampus = normalizePantukhirText(r.perguruan_tinggi);
+        return candCampus && (candCampus.includes(targetCampus) || targetCampus.includes(candCampus));
+      })
+    );
+  }
+
+  if (!found) {
+    const nameMatches = available.filter((r) => isNameMatch(r.nama));
+    if (nameMatches.length === 1) {
+      found = nameMatches[0];
+    } else if (nameMatches.length > 1 && targetCampus) {
+      const allTokens = targetCampus.split(' ').filter((w) => w.length > 2);
+      const distinctiveTokens = allTokens.filter((w) => !PANTUKHIR_CAMPUS_STOP_WORDS.has(w));
+      let best = null;
+      let bestDistinctive = -1;
+      let bestTotal = -1;
+      let bestPrio = -1;
+      for (const cand of nameMatches) {
+        const candCampus = normalizePantukhirText(cand.perguruan_tinggi);
+        const candTokens = new Set(candCampus.split(' ').filter((w) => w.length > 2));
+        const dOverlap = distinctiveTokens.filter(
+          (t) => candCampus.includes(t) || candTokens.has(t)
+        ).length;
+        const tOverlap = allTokens.filter(
+          (t) => candCampus.includes(t) || candTokens.has(t)
+        ).length;
+        const p = prio(cand);
+        if (
+          dOverlap > bestDistinctive ||
+          (dOverlap === bestDistinctive && tOverlap > bestTotal) ||
+          (dOverlap === bestDistinctive && tOverlap === bestTotal && p > bestPrio) ||
+          (dOverlap === bestDistinctive &&
+            tOverlap === bestTotal &&
+            p === bestPrio &&
+            best &&
+            (cand.id || 0) < (best.id || 0))
+        ) {
+          best = cand;
+          bestDistinctive = dOverlap;
+          bestTotal = tOverlap;
+          bestPrio = p;
+        }
+      }
+      if (best && (bestDistinctive > 0 || (distinctiveTokens.length === 0 && bestTotal > 0))) {
+        found = best;
+      }
+    }
+  }
+
+  return found || null;
+}
 
 const SESSION_KEY = 'bukty_admin_session';
 const LOCAL_SUBMISSIONS_KEY = 'bukty_admin_submissions';
@@ -214,8 +314,12 @@ export default function AdminDashboard({ onLeaveAdmin }) {
   const [approvedNameSort, setApprovedNameSort] = useState('default'); // 'default' (Interview Rank) | 'asc' | 'desc'
   const [interviewQuotaFilter, setInterviewQuotaFilter] = useState('ALL_ASSESSED'); // 'ALL_ASSESSED' | 'TOP_QUOTA' | 'CADANGAN' | 'GUGUR' | 'ALL'
   const [recipientQuotaLimit, setRecipientQuotaLimit] = useState(BUKTY_RECIPIENT_QUOTA); // Default 32
-  const [autoApplyTop32OnSave, setAutoApplyTop32OnSave] = useState(true);
+  const [autoApplyTop32OnSave, setAutoApplyTop32OnSave] = useState(false);
   const [isApplyingQuota, setIsApplyingQuota] = useState(false);
+  const [isApplyingPantukhirPreset, setIsApplyingPantukhirPreset] = useState(false);
+  const [resetNonListedPantukhir, setResetNonListedPantukhir] = useState(true);
+  const [pantukhirPresetReport, setPantukhirPresetReport] = useState(null);
+  const [showPantukhirPresetList, setShowPantukhirPresetList] = useState(false);
 
   // Announcement, Timeline & Pantukhir States
   const [timelineEvents, setTimelineEvents] = useState(() => SCHEDULE_EVENTS.map((item) => ({ ...item })));
@@ -323,6 +427,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
           r.status_seleksi === 'Diterima' ||
           r.status_seleksi === 'Cadangan'
       );
+    } else if (interviewQuotaFilter === 'DITERIMA') {
+      filtered = rankedAll.filter((r) => r.status_seleksi === 'Diterima');
     } else if (interviewQuotaFilter === 'TOP_QUOTA') {
       filtered = rankedAll.filter((r) => r.quotaCategory === 'TOP_QUOTA');
     } else if (interviewQuotaFilter === 'CADANGAN') {
@@ -406,6 +512,158 @@ export default function AdminDashboard({ onLeaveAdmin }) {
     } finally {
       setIsApplyingQuota(false);
     }
+  };
+
+  const handleApplyPantukhirPreset = async () => {
+    const ok = window.confirm(
+      `Tetapkan ${PANTUKHIR_RECIPIENTS_PRESET.length} Penerima Resmi SK Pantukhir menjadi status "Diterima"?\n\n` +
+        `• Seluruh ${PANTUKHIR_RECIPIENTS_PRESET.length} nama pada SK resmi akan tampil di halaman #pantukhir.\n` +
+        (resetNonListedPantukhir
+          ? `• Pendaftar lain yang saat ini berstatus "Diterima" di luar daftar SK akan diubah ke "Cadangan".`
+          : `• Pendaftar lain yang saat ini berstatus "Diterima" di luar daftar SK tidak akan diubah.`)
+    );
+    if (!ok) return;
+
+    setIsApplyingPantukhirPreset(true);
+    try {
+      const res = await fetch('/api/admin/registrations', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'apply_pantukhir_preset',
+          entries: PANTUKHIR_RECIPIENTS_PRESET,
+          resetNonListed: resetNonListedPantukhir,
+          resetStatus: 'Cadangan',
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok || !json.success) {
+        alert(`Gagal menerapkan daftar Pantukhir: ${json.message || 'Error'}`);
+        return;
+      }
+
+      if (json.localFallback) {
+        const usedIds = new Set();
+        const matched = [];
+        const unmatched = [];
+        const resetList = [];
+        let updatedCount = 0;
+        let alreadyAcceptedCount = 0;
+
+        for (const entry of PANTUKHIR_RECIPIENTS_PRESET) {
+          const found = matchPantukhirEntry(entry, registrations, usedIds);
+          if (found) {
+            usedIds.add(found.id);
+            if (found.status_seleksi !== 'Diterima') updatedCount++;
+            else alreadyAcceptedCount++;
+            matched.push({
+              no: entry.no,
+              id: found.id,
+              reg_id: found.reg_id,
+              nama: found.nama,
+              perguruan_tinggi: found.perguruan_tinggi,
+              previous_status: found.status_seleksi,
+            });
+          } else {
+            unmatched.push(entry);
+          }
+        }
+
+        const nextList = registrations.map((r) => {
+          if (usedIds.has(r.id)) return { ...r, status_seleksi: 'Diterima' };
+          if (resetNonListedPantukhir && r.status_seleksi === 'Diterima') {
+            resetList.push({
+              id: r.id,
+              reg_id: r.reg_id,
+              nama: r.nama,
+              perguruan_tinggi: r.perguruan_tinggi,
+            });
+            return { ...r, status_seleksi: 'Cadangan' };
+          }
+          return r;
+        });
+
+        setRegistrations(nextList);
+        localStorage.setItem(LOCAL_SUBMISSIONS_KEY, JSON.stringify(nextList));
+        setPantukhirPresetReport({
+          success: true,
+          localFallback: true,
+          matchedCount: matched.length,
+          updatedCount,
+          alreadyAcceptedCount,
+          unmatchedCount: unmatched.length,
+          resetCount: resetList.length,
+          totalDiterimaNow: nextList.filter((r) => r.status_seleksi === 'Diterima').length,
+          matched,
+          unmatched,
+          resetList,
+        });
+        return;
+      }
+
+      setPantukhirPresetReport(json);
+      await fetchRegistrations();
+    } catch (err) {
+      alert(`Gagal terhubung ke server: ${err.message}`);
+    } finally {
+      setIsApplyingPantukhirPreset(false);
+    }
+  };
+
+  const getPantukhirLivePreviewRows = () => {
+    const usedIds = new Set();
+    return PANTUKHIR_RECIPIENTS_PRESET.map((entry) => {
+      const matchedReg = matchPantukhirEntry(entry, registrations, usedIds);
+      if (matchedReg) usedIds.add(matchedReg.id);
+      return { ...entry, matchedReg };
+    });
+  };
+
+  const renderPantukhirPresetReport = () => {
+    if (!pantukhirPresetReport) return null;
+    const hasUnmatched = (pantukhirPresetReport.unmatchedCount || 0) > 0;
+    return (
+      <div
+        className={`border-2 rounded-2xl p-3.5 text-xs space-y-2 ${
+          hasUnmatched
+            ? 'bg-[#FEF9C3] border-amber-600 text-[#111827]'
+            : 'bg-[#DCFCE7] border-[#15803D] text-[#14532D]'
+        }`}
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 font-black">
+          <span>
+            {hasUnmatched
+              ? `Penetapan Pantukhir Selesai Sebagian (${pantukhirPresetReport.matchedCount}/${PANTUKHIR_RECIPIENTS_PRESET.length} Cocok)`
+              : `Penetapan Pantukhir Berhasil! (${pantukhirPresetReport.matchedCount}/${PANTUKHIR_RECIPIENTS_PRESET.length} Penerima Resmi = Diterima)`}
+          </span>
+          <span className="font-mono-code text-[11px] bg-white/80 border border-[#111827] px-2 py-0.5 rounded-lg text-[#111827]">
+            Total Diterima di #pantukhir: {pantukhirPresetReport.totalDiterimaNow ?? 0}
+          </span>
+        </div>
+        <div className="flex flex-wrap gap-3 text-[11px] font-bold">
+          <span>Diubah ke Diterima: {pantukhirPresetReport.updatedCount ?? 0}</span>
+          <span>Sudah Diterima Sebelumnya: {pantukhirPresetReport.alreadyAcceptedCount ?? 0}</span>
+          <span>Direset ke Cadangan: {pantukhirPresetReport.resetCount ?? 0}</span>
+          {hasUnmatched && (
+            <span className="text-red-700 font-black">
+              Tidak Cocok: {pantukhirPresetReport.unmatchedCount}
+            </span>
+          )}
+        </div>
+        {hasUnmatched && Array.isArray(pantukhirPresetReport.unmatched) && (
+          <div className="bg-white/90 border border-amber-500 rounded-xl p-2.5 space-y-1 text-[11px] text-[#111827]">
+            <p className="font-black text-red-700">Daftar Nama SK yang Belum Ditemukan di Database:</p>
+            <ul className="list-disc pl-5 space-y-0.5 font-bold">
+              {pantukhirPresetReport.unmatched.map((u) => (
+                <li key={`${u.no}-${u.nama}`}>
+                  #{u.no} {u.nama} — {u.perguruan_tinggi}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    );
   };
 
   // Export Styled Excel (.xls) for Final Interview Results & Top 32 Quota Ranking
@@ -3391,6 +3649,7 @@ export default function AdminDashboard({ onLeaveAdmin }) {
             const filteredRanked = getInterviewRankedData(false);
 
             const totalAssessedCount = allRanked.filter((r) => r.interviewEval.isAssessed).length;
+            const diterimaCount = registrations.filter((r) => r.status_seleksi === 'Diterima').length;
             const topQuotaList = allRanked.filter((r) => r.quotaCategory === 'TOP_QUOTA');
             const cadanganList = allRanked.filter((r) => r.quotaCategory === 'CADANGAN');
             const gugurList = allRanked.filter((r) => r.quotaCategory === 'GUGUR');
@@ -3479,6 +3738,10 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                           label: `Semua Hasil Wawancara (${totalAssessedCount})`,
                         },
                         {
+                          key: 'DITERIMA',
+                          label: `🏆 Diterima Pantukhir (${diterimaCount})`,
+                        },
+                        {
                           key: 'TOP_QUOTA',
                           label: `🟢 Top ${recipientQuotaLimit} Penerima (${topQuotaList.length})`,
                         },
@@ -3555,6 +3818,21 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                             : `Tetapkan Otomatis Top ${recipientQuotaLimit} Nilai Tertinggi = Diterima (Penerima BUKTY)`}
                         </span>
                       </button>
+
+                      <button
+                        type="button"
+                        onClick={handleApplyPantukhirPreset}
+                        disabled={isApplyingPantukhirPreset || registrations.length === 0}
+                        className="px-4 py-2 rounded-xl bg-[#1D4ED8] hover:bg-[#1E3A8A] text-white border-2 border-[#111827] shadow-[3px_3px_0px_#111827] text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
+                      >
+                        <Trophy className="w-4 h-4 text-[#FFD60A]" />
+                        <span>
+                          {isApplyingPantukhirPreset
+                            ? 'Menerapkan Daftar SK...'
+                            : `Terapkan ${PANTUKHIR_RECIPIENTS_PRESET.length} Penerima SK Pantukhir → Diterima`}
+                        </span>
+                      </button>
+
                       <span className="text-[11px] font-bold text-gray-600">
                         Otomatis mengurutkan nilai wawancara tertinggi: <strong>Rank 1–{recipientQuotaLimit}</strong> ={' '}
                         <span className="text-[#15803D] font-black">Diterima</span>,{' '}
@@ -3583,6 +3861,8 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                       </button>
                     </div>
                   </div>
+
+                  {renderPantukhirPresetReport()}
                 </div>
 
                 {/* Final Interview Ranking Table */}
@@ -4226,6 +4506,151 @@ export default function AdminDashboard({ onLeaveAdmin }) {
                     )}
                   </div>
                 </div>
+
+                {/* Mass Apply 42 Official SK Pantukhir Recipients Card */}
+                {(() => {
+                  const diterimaCountNow = registrations.filter((r) => r.status_seleksi === 'Diterima').length;
+                  const isExact42 = diterimaCountNow === PANTUKHIR_RECIPIENTS_PRESET.length;
+                  const previewRows = showPantukhirPresetList ? getPantukhirLivePreviewRows() : [];
+
+                  return (
+                    <div className="bg-[#EFF6FF] border-[2.5px] border-[#111827] p-4 sm:p-5 rounded-2xl shadow-[4px_4px_0px_#111827] space-y-3.5">
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="space-y-1">
+                          <h5 className="font-black text-xs sm:text-sm text-[#111827] flex items-center gap-1.5">
+                            <Trophy className="w-4 h-4 text-[#1D4ED8]" />
+                            <span>Penetapan Massal 42 Penerima Pantukhir (Sesuai SK Resmi)</span>
+                          </h5>
+                          <p className="text-[11px] font-semibold text-gray-700 leading-relaxed">
+                            Otomatis mencocokkan 42 nama penerima resmi berdasarkan <strong>Nama + Perguruan Tinggi</strong> (termasuk disambiguasi nama kembar seperti{' '}
+                            <em>Miftahul Jannah — UIN Sultan Maulana Hasanuddin Banten</em>) dan mengubah statusnya menjadi{' '}
+                            <strong>Diterima</strong> agar tampil di halaman <code>#pantukhir</code>.
+                          </p>
+                        </div>
+
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border-2 text-[11px] font-black shrink-0 ${
+                            isExact42
+                              ? 'bg-[#DCFCE7] border-[#15803D] text-[#15803D]'
+                              : 'bg-[#FEF9C3] border-[#111827] text-[#111827]'
+                          }`}
+                        >
+                          <Users className="w-3.5 h-3.5" />
+                          <span>Status Diterima Saat Ini (#pantukhir): {diterimaCountNow} Mahasiswa</span>
+                        </span>
+                      </div>
+
+                      <label className="inline-flex items-center gap-2 text-xs font-bold text-[#111827] bg-white/90 border border-[#111827]/40 px-3 py-2 rounded-xl cursor-pointer select-none">
+                        <input
+                          type="checkbox"
+                          checked={resetNonListedPantukhir}
+                          onChange={(e) => setResetNonListedPantukhir(e.target.checked)}
+                          className="accent-[#1D4ED8] w-4 h-4 cursor-pointer"
+                        />
+                        <span>Reset pendaftar berstatus &quot;Diterima&quot; di luar 42 daftar SK menjadi &quot;Cadangan&quot;</span>
+                      </label>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={handleApplyPantukhirPreset}
+                          disabled={isApplyingPantukhirPreset || registrations.length === 0}
+                          className="px-4 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#14532D] text-white border-2 border-[#111827] shadow-[3px_3px_0px_#111827] text-xs font-black flex items-center gap-1.5 cursor-pointer disabled:opacity-50 transition-all"
+                        >
+                          <CheckCircle className="w-4 h-4 text-[#FFD60A]" />
+                          <span>
+                            {isApplyingPantukhirPreset
+                              ? 'Memproses 42 Penerima SK...'
+                              : 'Terapkan 42 Penerima SK → Status Diterima'}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setShowPantukhirPresetList((v) => !v)}
+                          className="btn-secondary py-2 px-3.5 text-xs"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>
+                            {showPantukhirPresetList ? 'Tutup Daftar 42 Nama SK' : 'Lihat Daftar 42 Nama SK'}
+                          </span>
+                        </button>
+
+                        <a
+                          href="/#bypasspantukhir"
+                          target="_blank"
+                          rel="noreferrer"
+                          className="btn-yellow py-2 px-3.5 text-xs"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" />
+                          <span>Buka Preview #bypasspantukhir</span>
+                        </a>
+                      </div>
+
+                      {renderPantukhirPresetReport()}
+
+                      {showPantukhirPresetList && (
+                        <div className="bg-white border-2 border-[#111827] rounded-2xl overflow-hidden">
+                          <div className="bg-[#FFFDF5] px-3.5 py-2 border-b-2 border-[#111827] flex items-center justify-between text-[11px] font-black">
+                            <span>Daftar 42 Penerima SK Pantukhir &amp; Status Kecocokan Database</span>
+                            <span className="font-mono-code text-[#1D4ED8]">
+                              Cocok: {previewRows.filter((x) => x.matchedReg).length} / {previewRows.length}
+                            </span>
+                          </div>
+                          <div className="max-h-72 overflow-y-auto">
+                            <table className="w-full text-left border-collapse text-[11px]">
+                              <thead className="sticky top-0 bg-[#EFF6FF] border-b-2 border-[#111827] font-black uppercase text-[10px]">
+                                <tr>
+                                  <th className="py-2 px-3 w-10 text-center border-r border-[#111827]/20">No</th>
+                                  <th className="py-2 px-3 border-r border-[#111827]/20">Nama Lengkap (SK)</th>
+                                  <th className="py-2 px-3 border-r border-[#111827]/20">Perguruan Tinggi (SK)</th>
+                                  <th className="py-2 px-3 border-r border-[#111827]/20">No. Reg DB</th>
+                                  <th className="py-2 px-3 text-center">Status DB Saat Ini</th>
+                                </tr>
+                              </thead>
+                              <tbody className="divide-y divide-[#111827]/10">
+                                {previewRows.map((row) => {
+                                  const st = row.matchedReg?.status_seleksi || '';
+                                  return (
+                                    <tr key={row.no} className="hover:bg-[#FFFDF5] font-semibold">
+                                      <td className="py-1.5 px-3 text-center font-mono-code text-gray-500 border-r border-[#111827]/10">
+                                        {row.no}
+                                      </td>
+                                      <td className="py-1.5 px-3 font-black text-[#111827] border-r border-[#111827]/10">
+                                        {row.nama}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-gray-700 border-r border-[#111827]/10">
+                                        {row.perguruan_tinggi}
+                                      </td>
+                                      <td className="py-1.5 px-3 font-mono-code text-[#1D4ED8] border-r border-[#111827]/10">
+                                        {row.matchedReg ? row.matchedReg.reg_id : '-'}
+                                      </td>
+                                      <td className="py-1.5 px-3 text-center">
+                                        {!row.matchedReg ? (
+                                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-red-100 text-red-700 border border-red-400">
+                                            Belum Ditemukan
+                                          </span>
+                                        ) : st === 'Diterima' ? (
+                                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-[#DCFCE7] text-[#15803D] border border-[#15803D]">
+                                            Diterima
+                                          </span>
+                                        ) : (
+                                          <span className="inline-block px-2 py-0.5 rounded-full text-[10px] font-black bg-[#FEF9C3] text-amber-800 border border-amber-500">
+                                            {st || 'Pending'}
+                                          </span>
+                                        )}
+                                      </td>
+                                    </tr>
+                                  );
+                                })}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="pt-4 border-t-2 border-[#111827]/15 flex justify-end">

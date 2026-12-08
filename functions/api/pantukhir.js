@@ -17,7 +17,13 @@ export async function onRequestGet({ env }) {
 
     return new Response(
       JSON.stringify({ success: true, data: results }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
+      {
+        status: 200,
+        headers: {
+          'Content-Type': 'application/json',
+          'Cache-Control': 'no-store',
+        },
+      }
     );
   } catch (err) {
     return new Response(

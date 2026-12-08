@@ -16,14 +16,14 @@ export default function PantukhirPage() {
   useEffect(() => {
     const loadData = async () => {
       try {
-        const configRes = await fetch('/api/announcement');
+        const configRes = await fetch('/api/announcement', { cache: 'no-store' });
         const configJson = await configRes.json();
         if (configJson.success && configJson.data) {
           setConfig(configJson.data);
           calculateReleaseStatus(configJson.data.pantukhir_publish_time);
         }
 
-        const recRes = await fetch('/api/pantukhir');
+        const recRes = await fetch('/api/pantukhir', { cache: 'no-store' });
         const recJson = await recRes.json();
         if (recJson.success && Array.isArray(recJson.data)) {
           setRecipients(recJson.data);

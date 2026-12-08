@@ -79,6 +79,58 @@ function calculateScores(r) {
   };
 }
 
+function normalizeStr(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function compactStr(val) {
+  return String(val || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, '')
+    .trim();
+}
+
+const CAMPUS_STOP_WORDS = new Set([
+  'universitas',
+  'institut',
+  'politeknik',
+  'negeri',
+  'islam',
+  'agama',
+  'uin',
+  'iain',
+  'stain',
+  'dan',
+  'di',
+]);
+
+function pipelinePriority(r) {
+  let p = 0;
+  if ((r.interview_batch || '').trim()) p += 4;
+  if (['Diterima', 'Lolos Administrasi', 'Cadangan'].includes(r.status_seleksi)) p += 2;
+  return p;
+}
+
+function pickBestByPipeline(list) {
+  if (!list || list.length === 0) return null;
+  return [...list].sort((a, b) => {
+    const diff = pipelinePriority(b) - pipelinePriority(a);
+    if (diff !== 0) return diff;
+    return (a.id || 0) - (b.id || 0);
+  })[0];
+}
+
+function isNameMatch(regNama, targetName, targetCompact) {
+  if (!targetName && !targetCompact) return false;
+  if (normalizeStr(regNama) === targetName) return true;
+  if (targetCompact && compactStr(regNama) === targetCompact) return true;
+  return false;
+}
+
 export async function onRequestGet({ request, env }) {
   try {
     const url = new URL(request.url);
@@ -216,6 +268,202 @@ export async function onRequestPatch({ request, env }) {
 
       return new Response(
         JSON.stringify({ success: true, message: 'Penilaian panelis tersimpan (mode lokal)' }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+
+    // Mode A1: Bulk Apply Official Pantukhir Recipients Preset (matched by nama + perguruan_tinggi)
+    if (body.action === 'apply_pantukhir_preset') {
+      const entries = Array.isArray(body.entries) ? body.entries : [];
+      if (entries.length === 0) {
+        return new Response(
+          JSON.stringify({ success: false, message: 'Daftar penerima Pantukhir kosong' }),
+          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      const resetNonListed = body.resetNonListed !== false;
+      const allowedResetStatuses = ['Cadangan', 'Lolos Administrasi', 'Tidak Lolos'];
+      const safeResetStatus = allowedResetStatuses.includes(body.resetStatus)
+        ? body.resetStatus
+        : 'Cadangan';
+
+      if (!env || !env.DB) {
+        return new Response(
+          JSON.stringify({ success: true, localFallback: true, message: 'Mode lokal tanpa D1' }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+
+      try {
+        await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN interview_batch TEXT`).run();
+      } catch (e) {}
+
+      const { results: allRegs } = await env.DB.prepare(
+        `SELECT id, reg_id, nama, perguruan_tinggi, provinsi, status_seleksi, interview_batch FROM registrations`
+      ).all();
+
+      const regs = allRegs || [];
+      const usedIds = new Set();
+      const statements = [];
+      const matched = [];
+      const unmatched = [];
+      const resetList = [];
+      let updatedCount = 0;
+      let alreadyAcceptedCount = 0;
+
+      for (const entry of entries) {
+        const targetName = normalizeStr(entry?.nama);
+        const targetCompact = compactStr(entry?.nama);
+        const targetCampus = normalizeStr(entry?.perguruan_tinggi);
+        const available = regs.filter((r) => !usedIds.has(r.id));
+
+        // Tier 1: Exact normalized name + exact normalized campus
+        const tier1Matches = available.filter(
+          (r) =>
+            isNameMatch(r.nama, targetName, targetCompact) &&
+            normalizeStr(r.perguruan_tinggi) === targetCampus
+        );
+        let found = pickBestByPipeline(tier1Matches);
+
+        // Tier 2: Exact normalized name + substring campus match
+        if (!found && targetCampus) {
+          const tier2Matches = available.filter((r) => {
+            if (!isNameMatch(r.nama, targetName, targetCompact)) return false;
+            const candCampus = normalizeStr(r.perguruan_tinggi);
+            return (
+              candCampus &&
+              (candCampus.includes(targetCampus) || targetCampus.includes(candCampus))
+            );
+          });
+          found = pickBestByPipeline(tier2Matches);
+        }
+
+        // Tier 3: Name match with disambiguation if multiple candidates share the same name
+        if (!found) {
+          const nameMatches = available.filter((r) =>
+            isNameMatch(r.nama, targetName, targetCompact)
+          );
+          if (nameMatches.length === 1) {
+            found = nameMatches[0];
+          } else if (nameMatches.length > 1 && targetCampus) {
+            const allTokens = targetCampus.split(' ').filter((w) => w.length > 2);
+            const distinctiveTokens = allTokens.filter((w) => !CAMPUS_STOP_WORDS.has(w));
+            let best = null;
+            let bestDistinctive = -1;
+            let bestTotal = -1;
+            let bestPriority = -1;
+
+            for (const cand of nameMatches) {
+              const candCampus = normalizeStr(cand.perguruan_tinggi);
+              const candTokens = new Set(candCampus.split(' ').filter((w) => w.length > 2));
+              const distinctiveOverlap = distinctiveTokens.filter(
+                (t) => candCampus.includes(t) || candTokens.has(t)
+              ).length;
+              const totalOverlap = allTokens.filter(
+                (t) => candCampus.includes(t) || candTokens.has(t)
+              ).length;
+              const prio = pipelinePriority(cand);
+
+              if (
+                distinctiveOverlap > bestDistinctive ||
+                (distinctiveOverlap === bestDistinctive && totalOverlap > bestTotal) ||
+                (distinctiveOverlap === bestDistinctive &&
+                  totalOverlap === bestTotal &&
+                  prio > bestPriority) ||
+                (distinctiveOverlap === bestDistinctive &&
+                  totalOverlap === bestTotal &&
+                  prio === bestPriority &&
+                  best &&
+                  (cand.id || 0) < (best.id || 0))
+              ) {
+                best = cand;
+                bestDistinctive = distinctiveOverlap;
+                bestTotal = totalOverlap;
+                bestPriority = prio;
+              }
+            }
+
+            if (
+              best &&
+              (bestDistinctive > 0 || (distinctiveTokens.length === 0 && bestTotal > 0))
+            ) {
+              found = best;
+            }
+          }
+        }
+
+        if (found) {
+          usedIds.add(found.id);
+          if (found.status_seleksi !== 'Diterima') {
+            statements.push(
+              env.DB.prepare(`UPDATE registrations SET status_seleksi = 'Diterima' WHERE id = ?`).bind(
+                found.id
+              )
+            );
+            updatedCount++;
+          } else {
+            alreadyAcceptedCount++;
+          }
+          matched.push({
+            no: entry.no,
+            id: found.id,
+            reg_id: found.reg_id,
+            nama: found.nama,
+            perguruan_tinggi: found.perguruan_tinggi,
+            previous_status: found.status_seleksi,
+          });
+        } else {
+          unmatched.push({
+            no: entry.no,
+            nama: entry.nama,
+            perguruan_tinggi: entry.perguruan_tinggi,
+          });
+        }
+      }
+
+      if (resetNonListed) {
+        for (const r of regs) {
+          if (r.status_seleksi === 'Diterima' && !usedIds.has(r.id)) {
+            statements.push(
+              env.DB.prepare(`UPDATE registrations SET status_seleksi = ? WHERE id = ?`).bind(
+                safeResetStatus,
+                r.id
+              )
+            );
+            resetList.push({
+              id: r.id,
+              reg_id: r.reg_id,
+              nama: r.nama,
+              perguruan_tinggi: r.perguruan_tinggi,
+            });
+          }
+        }
+      }
+
+      for (let i = 0; i < statements.length; i += 40) {
+        await env.DB.batch(statements.slice(i, i + 40));
+      }
+
+      const countRow = await env.DB.prepare(
+        `SELECT COUNT(*) AS cnt FROM registrations WHERE status_seleksi = 'Diterima'`
+      ).first();
+      const totalDiterimaNow = Number(countRow?.cnt || 0);
+
+      return new Response(
+        JSON.stringify({
+          success: true,
+          matchedCount: matched.length,
+          updatedCount,
+          alreadyAcceptedCount,
+          unmatchedCount: unmatched.length,
+          resetCount: resetList.length,
+          totalDiterimaNow,
+          matched,
+          unmatched,
+          resetList,
+          message: `Penetapan Pantukhir selesai: ${matched.length}/${entries.length} penerima cocok dan berstatus Diterima.`,
+        }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
       );
     }
