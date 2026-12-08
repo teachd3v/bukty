@@ -450,7 +450,7 @@ export default function PantukhirPage() {
                           {String(startIndex + index + 1).padStart(2, '0')}
                         </span>
                         <div className="min-w-0 flex-1">
-                          <p className="font-black text-[13px] text-[#111827] leading-snug break-words">
+                          <p className="font-black text-[13px] text-[#111827] leading-snug break-words uppercase">
                             {item.nama}
                           </p>
                           <p className="text-xs font-semibold text-gray-600 leading-snug mt-0.5 break-words">
@@ -488,7 +488,7 @@ export default function PantukhirPage() {
                             <td className="py-2.5 px-4 text-center border-r border-[#111827]/10 font-mono-code text-gray-400">
                               {startIndex + index + 1}
                             </td>
-                            <td className="py-2.5 px-4 border-r border-[#111827]/10 text-[#111827] font-black">
+                            <td className="py-2.5 px-4 border-r border-[#111827]/10 text-[#111827] font-black uppercase">
                               {item.nama}
                             </td>
                             <td className="py-2.5 px-4 border-r border-[#111827]/10">{item.perguruan_tinggi}</td>
