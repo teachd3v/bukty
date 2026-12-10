@@ -18,16 +18,26 @@ export default function Navbar({ showAnnouncementMenus = SHOW_ANNOUNCEMENT_MENUS
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2.5 flex items-center justify-between gap-4">
         {/* Partner Logos + Brand Tag */}
         <a href="#hero" className="flex items-center gap-2.5 no-underline group py-0.5 shrink-0">
-          <img
-            src="/logo-ge.png"
-            alt="GREAT Edunesia Logo"
-            className="h-6 sm:h-7 w-auto object-contain transition-transform group-hover:scale-105"
-          />
-          <img
-            src="/Logo%20DD.png"
-            alt="Dompet Dhuafa Logo"
-            className="h-6 sm:h-7 w-auto object-contain transition-transform group-hover:scale-105"
-          />
+          <picture>
+            <source srcSet="/logo-ge.webp" type="image/webp" />
+            <img
+              src="/logo-ge.png"
+              alt="GREAT Edunesia Logo"
+              width="168"
+              height="60"
+              className="h-6 sm:h-7 w-auto object-contain transition-transform group-hover:scale-105"
+            />
+          </picture>
+          <picture>
+            <source srcSet="/logo-dd.webp" type="image/webp" />
+            <img
+              src="/logo-dd.png"
+              alt="Dompet Dhuafa Logo"
+              width="150"
+              height="60"
+              className="h-6 sm:h-7 w-auto object-contain transition-transform group-hover:scale-105"
+            />
+          </picture>
           <span className="hidden sm:inline-flex items-center px-2 py-0.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[10px] font-black tracking-wider text-[#111827] shadow-[2px_2px_0px_#111827]">
             BUKTY
           </span>
@@ -70,8 +80,11 @@ export default function Navbar({ showAnnouncementMenus = SHOW_ANNOUNCEMENT_MENUS
 
         {/* Mobile Hamburger */}
         <button
+          type="button"
           onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-          className="lg:hidden p-1.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg shadow-[2px_2px_0px_#111827] text-[#111827] active:scale-95 transition-transform cursor-pointer"
+          aria-expanded={mobileMenuOpen}
+          aria-controls="mobile-nav-drawer"
+          className="lg:hidden min-w-[44px] min-h-[44px] p-2 bg-[#FFD60A] border-2 border-[#111827] rounded-lg shadow-[2px_2px_0px_#111827] text-[#111827] active:scale-95 transition-transform cursor-pointer flex items-center justify-center"
           aria-label="Toggle Menu"
         >
           {mobileMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
@@ -80,7 +93,7 @@ export default function Navbar({ showAnnouncementMenus = SHOW_ANNOUNCEMENT_MENUS
 
       {/* Mobile Drawer */}
       {mobileMenuOpen && (
-        <div className="lg:hidden bg-[#FFFDF5] border-t-2 border-[#111827] px-5 py-4 space-y-3">
+        <div id="mobile-nav-drawer" className="lg:hidden bg-[#FFFDF5] border-t-2 border-[#111827] px-5 py-4 space-y-3">
           <div className="flex flex-col gap-1">
             {navLinks.map((link) => (
               <a
@@ -90,7 +103,7 @@ export default function Navbar({ showAnnouncementMenus = SHOW_ANNOUNCEMENT_MENUS
                 className="font-extrabold text-xs text-[#111827] hover:text-[#1D4ED8] py-2 border-b border-gray-200 flex items-center justify-between last:border-b-0"
               >
                 <span>{link.label}</span>
-                <ArrowRight className="w-3 h-3 text-gray-400" />
+                <ArrowRight className="w-3 h-3 text-gray-600" />
               </a>
             ))}
           </div>

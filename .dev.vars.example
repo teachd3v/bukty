@@ -1,0 +1,14 @@
+# Cloudflare Pages Functions Local Development Secrets (Wrangler .dev.vars)
+# Salin file ini menjadi .dev.vars (jangan pernah commit .dev.vars ke Git)
+
+# WAJIB: Kata sandi Admin Utama BUKTY (gunakan minimal 16 karakter acak yang kuat)
+ADMIN_PASSWORD=ganti-dengan-sandi-admin-yang-kuat
+
+# DISARANKAN: Secret penandatangan cookie sesi HMAC-SHA256 (buat dengan: openssl rand -hex 32)
+SESSION_SECRET=ganti-dengan-output-openssl-rand-hex-32
+
+# OPSIONAL: API key api.co.id untuk pencarian kampus Indonesia (/api/kampus)
+API_INDONESIA_KEY=
+
+# OPSIONAL: URL Google Apps Script Web App untuk sinkronisasi otomatis ke Google Sheets
+GOOGLE_SHEET_WEBHOOK=

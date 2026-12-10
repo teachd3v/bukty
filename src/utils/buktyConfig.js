@@ -1,4 +1,43 @@
 // BUKTY (Bantuan UKT Yatim) 2026 - Centralized Program Rules, Constants & Scoring Engine
+import {
+  ADMIN_PASSING_SCORE,
+  TARGET_PROVINCES,
+  AGAMA_LIST,
+  STATUS_YATIM_LIST,
+  formatRupiah,
+  parseRupiah,
+  isTargetProvince,
+  toWibIso,
+  checkBuktyEligibility,
+  calculateBuktyScores,
+  evaluateAdminScreening,
+  sanitizeExternalUrl,
+  neutralizeFormula,
+  escapeCsvCell,
+  normalizeText,
+  compactText,
+  matchCandidateByNameAndCampus,
+} from '../../shared/buktyScoring.js';
+
+export {
+  ADMIN_PASSING_SCORE,
+  TARGET_PROVINCES,
+  AGAMA_LIST,
+  STATUS_YATIM_LIST,
+  formatRupiah,
+  parseRupiah,
+  isTargetProvince,
+  toWibIso,
+  checkBuktyEligibility,
+  calculateBuktyScores,
+  evaluateAdminScreening,
+  sanitizeExternalUrl,
+  neutralizeFormula,
+  escapeCsvCell,
+  normalizeText,
+  compactText,
+  matchCandidateByNameAndCampus,
+};
 
 // Registration Deadline: 25 November 2026, 23:59:59 WIB (GMT+7)
 export const REGISTRATION_DEADLINE_ISO = '2026-11-25T23:59:59+07:00';
@@ -7,32 +46,6 @@ export const REGISTRATION_DEADLINE_LABEL = '25 November 2026 pukul 23:59 WIB';
 // Toggle visibility of Pengumuman Administrasi & Penerima Akhir menus/buttons on landing page
 // Set to true once announcement phase begins (direct hash routes #pengumuman & #pantukhir remain active)
 export const SHOW_ANNOUNCEMENT_MENUS = false;
-
-// 13 Target Provinces of BUKTY Program
-export const TARGET_PROVINCES = [
-  'Jawa Timur',
-  'Jawa Barat',
-  'DI Yogyakarta',
-  'Sumatera Barat',
-  'Sumatera Utara',
-  'DKI Jakarta',
-  'Banten',
-  'Sumatera Selatan',
-  'Sulawesi Selatan',
-  'Riau',
-  'Lampung',
-  'Jawa Tengah',
-  'Aceh',
-];
-
-export const AGAMA_LIST = [
-  'Islam',
-  'Kristen Protestan',
-  'Katolik',
-  'Hindu',
-  'Buddha',
-  'Konghucu',
-];
 
 export const PROVINSI_LIST = [
   'Aceh', 'Sumatera Utara', 'Sumatera Barat', 'Riau', 'Kepulauan Riau', 'Jambi',
@@ -43,12 +56,6 @@ export const PROVINSI_LIST = [
   'Sulawesi Utara', 'Gorontalo', 'Sulawesi Tengah', 'Sulawesi Barat', 'Sulawesi Selatan', 'Sulawesi Tenggara',
   'Maluku', 'Maluku Utara',
   'Papua', 'Papua Barat', 'Papua Selatan', 'Papua Tengah', 'Papua Pegunungan', 'Papua Barat Daya',
-];
-
-export const STATUS_YATIM_LIST = [
-  'Yatim Piatu',
-  'Yatim',
-  'Orang Tua Lengkap',
 ];
 
 export const BANK_LIST = [
@@ -88,16 +95,6 @@ export function formatShortDateRangeId(startYmd, endYmd) {
     return `${s.day} ${MONTHS_SHORT_ID[s.month]} – ${e.day} ${MONTHS_SHORT_ID[e.month]} ${s.year}`;
   }
   return `${s.day} ${MONTHS_SHORT_ID[s.month]} ${s.year} – ${e.day} ${MONTHS_SHORT_ID[e.month]} ${e.year}`;
-}
-
-export function toWibIso(value, fallbackIso = REGISTRATION_DEADLINE_ISO, seconds = '59') {
-  const raw = String(value || '').trim();
-  if (!raw) return fallbackIso;
-  if (/([+-]\d{2}:\d{2}|Z)$/i.test(raw)) return raw;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)) return `${raw}:${seconds}+07:00`;
-  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)) return `${raw}+07:00`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) return `${raw}T23:59:59+07:00`;
-  return fallbackIso;
 }
 
 export function toDatetimeLocalValue(isoOrLocal) {
@@ -222,7 +219,7 @@ export function normalizeTimelineEvents(rawInput) {
     if (!trimmed) return SCHEDULE_EVENTS.map((item) => ({ ...item }));
     try {
       parsed = JSON.parse(trimmed);
-    } catch (e) {
+    } catch {
       return SCHEDULE_EVENTS.map((item) => ({ ...item }));
     }
   }
@@ -305,124 +302,6 @@ export function buildSiteSchedule(config) {
     agreementDate: timeline[5]?.date || '1 Des 2026',
     paymentDate: timeline[6]?.date || '2 Des 2026',
     showAnnouncementMenus,
-  };
-}
-
-export function formatRupiah(value) {
-  if (!value && value !== 0) return '';
-  const cleanNumber = value.toString().replace(/\D/g, '');
-  if (!cleanNumber) return '';
-  return cleanNumber.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-}
-
-export function parseRupiah(val) {
-  if (!val) return 0;
-  return parseFloat(val.toString().replace(/[^0-9]/g, '')) || 0;
-}
-
-export function isTargetProvince(provinsi) {
-  if (!provinsi) return false;
-  const normalized = provinsi.trim().toLowerCase();
-  return TARGET_PROVINCES.some((p) => {
-    const target = p.toLowerCase();
-    return (
-      normalized === target ||
-      (target === 'di yogyakarta' && normalized === 'yogyakarta') ||
-      (target === 'aceh' && normalized === 'nanggroe aceh darussalam')
-    );
-  });
-}
-
-// Check BUKTY auto-screening criteria
-export function checkBuktyEligibility(r) {
-  const flags = [];
-  const religion = (r.agama || '').trim().toLowerCase();
-  if (religion !== 'islam') flags.push('Agama bukan Islam');
-
-  if (!isTargetProvince(r.provinsi)) flags.push('Di luar 13 provinsi program');
-
-  const jenisPt = (r.jenis_pt || 'PTN').trim().toUpperCase();
-  if (jenisPt !== 'PTN') flags.push('Bukan Perguruan Tinggi Negeri (PTN)');
-
-  const isMaba = (r.status_mahasiswa || '') === 'Mahasiswa Baru';
-  const ipkVal = parseFloat(String(r.ipk || '').replace(',', '.')) || 0;
-  if (!isMaba && ipkVal < 3.0) flags.push('IPK di bawah 3.00');
-
-  const otherSch = (r.sedang_beasiswa_lain || '').trim().toLowerCase();
-  if (otherSch === 'ya' || otherSch === 'pernah') {
-    flags.push('Sedang menerima beasiswa lain');
-  }
-
-  return {
-    isQualified: flags.length === 0,
-    flags,
-  };
-}
-
-// BUKTY Priority Scoring Formula (0 - 100):
-// 35% Status Yatim + 45% Rasio Beban UKT/Penghasilan + 20% Tanggungan Keluarga
-export function calculateBuktyScores(r) {
-  const ukt = parseRupiah(r.nominal_ukt);
-  const income = parseRupiah(r.penghasilan_ortu);
-  const adjustedIncome = income === 0 ? 100000 : income;
-  const ratio = ukt / adjustedIncome;
-
-  // A. Rasio Beban UKT (45%)
-  const score_ratio = Math.min(ratio * 100, 100);
-
-  // B. Status Yatim Priority (35%)
-  const yatimRaw = (r.status_yatim || '').trim().toLowerCase();
-  const kondisiRaw = (r.kondisi_khusus || '').trim().toLowerCase();
-  let score_yatim = 30;
-  if (yatimRaw === 'yatim piatu') score_yatim = 100;
-  else if (yatimRaw === 'yatim') score_yatim = 90;
-  else if (!yatimRaw && kondisiRaw.includes('meninggal')) score_yatim = 90;
-
-  // C. Tanggungan Keluarga (20%)
-  const tanggungan = parseInt(r.jumlah_tanggungan, 10) || 0;
-  let score_tanggungan = 30;
-  if (tanggungan >= 5) score_tanggungan = 100;
-  else if (tanggungan === 4) score_tanggungan = 85;
-  else if (tanggungan === 3) score_tanggungan = 70;
-  else if (tanggungan === 2) score_tanggungan = 50;
-
-  const score_total = (score_yatim * 0.35) + (score_ratio * 0.45) + (score_tanggungan * 0.20);
-
-  return {
-    score_yatim,
-    score_ratio: parseFloat(score_ratio.toFixed(2)),
-    score_tanggungan,
-    score_total: parseFloat(score_total.toFixed(2)),
-    raw_ratio: ratio,
-    raw_ukt: ukt,
-    raw_tanggungan: tanggungan,
-  };
-}
-
-export const ADMIN_PASSING_SCORE = 75;
-
-// Stage 1 Administrative Screening Evaluator (MS/TMS + Registration Score >= 75)
-export function evaluateAdminScreening(r, passingScore = ADMIN_PASSING_SCORE) {
-  const eligibility = checkBuktyEligibility(r);
-  const scores = calculateBuktyScores(r);
-  const isBelowPassingScore = scores.score_total < passingScore;
-  const reasons = [...eligibility.flags];
-
-  if (isBelowPassingScore) {
-    reasons.push(`Skor pendaftaran ${scores.score_total} < ${passingScore}`);
-  }
-
-  const isRecommendedPass = eligibility.isQualified && !isBelowPassingScore;
-
-  return {
-    eligibility,
-    scores,
-    passingScore,
-    isBelowPassingScore,
-    isRecommendedPass,
-    recommendation: isRecommendedPass ? 'SARAN_LOLOS' : 'SARAN_GUGUR',
-    recommendationLabel: isRecommendedPass ? 'Disarankan Lolos' : 'Disarankan Gugur',
-    reasons,
   };
 }
 
@@ -700,7 +579,7 @@ export function parseInterviewJson(rawJson) {
       updatedAt: parsed.updatedAt || null,
       panelistEvaluations,
     };
-  } catch (e) {
+  } catch {
     return base;
   }
 }
@@ -775,7 +654,7 @@ export function calculateSingleEvaluation(singleState) {
   } else if (scoredIndicatorsCount > 0) {
     if (totalWeightedScore >= 75) {
       recommendation = 'DIREKOMENDASIKAN';
-      recommendationDesc = 'Direkomendasikan sebagai penerima Bantuan UKT Merdeka (Skor ≥ 75 & Lolos Verifikasi)';
+      recommendationDesc = 'Direkomendasikan sebagai penerima Bantuan UKT Yatim (BUKTY) (Skor ≥ 75 & Lolos Verifikasi)';
       recommendationColor = 'green';
     } else if (totalWeightedScore >= 60) {
       recommendation = 'CADANGAN';

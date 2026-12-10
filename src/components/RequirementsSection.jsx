@@ -141,7 +141,7 @@ export default function RequirementsSection() {
               {/* Readiness Progress Box */}
               <div className="bg-[#EFF6FF] border-2 border-[#111827] px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl sm:rounded-2xl flex items-center justify-between sm:justify-start gap-3 shrink-0 shadow-[2px_2px_0px_#111827]">
                 <div className="text-left sm:text-right">
-                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-500">Kesiapan Berkas</div>
+                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-600">Kesiapan Berkas</div>
                   <div className="font-black text-xs text-[#1D4ED8]">
                     {completedCount} / {documents.length} ({progressPercent}%)
                   </div>
@@ -160,10 +160,13 @@ export default function RequirementsSection() {
               {documents.map((doc, index) => {
                 const isChecked = !!checkedDocs[doc.id];
                 return (
-                  <div
+                  <button
                     key={doc.id}
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isChecked}
                     onClick={() => toggleDoc(doc.id)}
-                    className={`border-2 border-[#111827] p-2.5 sm:p-3 rounded-xl sm:rounded-2xl cursor-pointer transition-all flex items-center gap-2.5 sm:gap-3 select-none ${
+                    className={`w-full text-left border-2 border-[#111827] p-2.5 sm:p-3 rounded-xl sm:rounded-2xl cursor-pointer transition-all flex items-center gap-2.5 sm:gap-3 select-none ${
                       isChecked
                         ? 'bg-[#DCFCE7] border-[#15803D] shadow-[2px_2px_0px_#15803D]'
                         : 'bg-[#FFFDF5] hover:bg-[#EFF6FF]'
@@ -173,7 +176,7 @@ export default function RequirementsSection() {
                       {isChecked ? (
                         <CheckSquare className="w-4 h-4 sm:w-5 sm:h-5 text-[#15803D]" />
                       ) : (
-                        <Square className="w-4 h-4 sm:w-5 sm:h-5 text-gray-400" />
+                        <Square className="w-4 h-4 sm:w-5 sm:h-5 text-gray-600" />
                       )}
                     </div>
                     <span
@@ -183,7 +186,7 @@ export default function RequirementsSection() {
                     >
                       {index + 1}. {doc.name}
                     </span>
-                  </div>
+                  </button>
                 );
               })}
             </div>

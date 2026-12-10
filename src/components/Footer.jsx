@@ -56,7 +56,7 @@ export default function Footer({ showAnnouncementMenus = SHOW_ANNOUNCEMENT_MENUS
             <h4 className="font-extrabold text-xs sm:text-sm text-[#FFD60A] uppercase tracking-wider">Tautan Pintar</h4>
             <ul className="grid grid-cols-2 md:block gap-x-4 gap-y-1.5 md:space-y-2 text-xs sm:text-sm text-slate-300 font-semibold">
               <li><a href="#hero" className="hover:text-[#FFD60A] transition-colors">Beranda Utama</a></li>
-              <li><a href="#tentang" className="hover:text-[#FFD60A] transition-colors">Program & 12 Wilayah</a></li>
+              <li><a href="#tentang" className="hover:text-[#FFD60A] transition-colors">Program & 13 Provinsi</a></li>
               <li><a href="#persyaratan" className="hover:text-[#FFD60A] transition-colors">Syarat & 13 Dokumen</a></li>
               <li><a href="#jadwal" className="hover:text-[#FFD60A] transition-colors">Jadwal Seleksi</a></li>
               <li><a href="#faq" className="hover:text-[#FFD60A] transition-colors">Tanya Jawab (FAQ)</a></li>

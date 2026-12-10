@@ -1,175 +1,190 @@
-// Cloudflare Pages Function: GET / PATCH / POST /api/admin/panelists
-// Manages 11 Panelist accounts and 2-panelist-per-10-candidates interview schedule assignments
+// Cloudflare Pages Function: GET / PATCH / POST /api/admin/panelists (Admin Only, No Plaintext Password Exposure)
+import { matchCandidateByNameAndCampus } from '../../../shared/buktyScoring.js';
+import {
+  generateRandomPassword,
+  getSessionFromRequest,
+  hashPassword,
+} from '../../lib/auth.js';
+import { errorResponse, jsonResponse } from '../../lib/http.js';
+import { INTERVIEW_SCHEDULE_PRESET } from '../../lib/presets/interviewSchedule.js';
+import { INTERVIEW_DATES } from '../../../src/utils/interviewSchedulePreset.js';
 
-async function ensureSchema(db) {
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS panelists (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      username TEXT UNIQUE NOT NULL,
-      display_name TEXT NOT NULL,
-      password TEXT NOT NULL,
-      is_active INTEGER DEFAULT 1,
-      updated_at TEXT
-    )
-  `).run();
+const ALLOWED_INTERVIEW_DATES = new Set(INTERVIEW_DATES.map((d) => d.value));
 
-  const existing = await db.prepare(`SELECT COUNT(*) AS cnt FROM panelists`).first();
-  if (!existing || Number(existing.cnt) === 0) {
-    const now = new Date().toISOString();
-    const stmts = [];
-    for (let i = 1; i <= 11; i++) {
-      stmts.push(
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO panelists (username, display_name, password, is_active, updated_at) VALUES (?, ?, ?, 1, ?)`
-          )
-          .bind(`panelis${i}`, `Panelis ${i}`, `buktypanelis${i}`, now)
-      );
-    }
-    await db.batch(stmts);
-  }
-
-  const alterCols = [
-    `ALTER TABLE registrations ADD COLUMN interview_date TEXT`,
-    `ALTER TABLE registrations ADD COLUMN interview_batch TEXT`,
-    `ALTER TABLE registrations ADD COLUMN panelist_1 TEXT`,
-    `ALTER TABLE registrations ADD COLUMN panelist_2 TEXT`,
-  ];
-  for (const stmt of alterCols) {
-    try {
-      await db.prepare(stmt).run();
-    } catch (e) {
-      // Column already exists
-    }
-  }
-}
-
-function normalizeStr(val) {
-  return String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, env, data }) {
   try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.', data: [] }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.', data: [] }, 403);
+    }
+
     if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan', data: [] }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.', data: [] }, 503);
     }
 
-    await ensureSchema(env.DB);
-    const url = new URL(request.url);
-    const isPublic = url.searchParams.get('public') === '1';
-
-    if (isPublic) {
-      const { results } = await env.DB.prepare(
-        `SELECT username, display_name FROM panelists WHERE is_active = 1 ORDER BY id ASC`
-      ).all();
-      return new Response(
-        JSON.stringify({ success: true, data: results || [] }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
+    // NEVER select or return the password column
     const { results } = await env.DB.prepare(
-      `SELECT id, username, display_name, password, is_active, updated_at FROM panelists ORDER BY id ASC`
+      `SELECT id, username, display_name, is_active, updated_at FROM panelists ORDER BY id ASC`
     ).all();
 
-    return new Response(
-      JSON.stringify({ success: true, data: results || [] }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: true, data: results || [] });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message, data: [] }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memuat daftar panelis.', err, {
+      event: 'admin_panelists_get_error',
+    });
   }
 }
 
-export async function onRequestPatch({ request, env }) {
+export async function onRequestPatch({ request, env, data }) {
   try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
+    }
+
     if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
     }
 
-    await ensureSchema(env.DB);
-    const body = await request.json();
-    const { username, display_name, password, is_active } = body || {};
-
-    if (!username) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Username panelis wajib diisi' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
     }
 
-    const existing = await env.DB.prepare(`SELECT * FROM panelists WHERE username = ?`).bind(username).first();
-    if (!existing) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Akun panelis tidak ditemukan' }),
-        { status: 404, headers: { 'Content-Type': 'application/json' } }
-      );
+    const { username, display_name, password, is_active, reset_password } = body || {};
+    const cleanUsername = String(username || '').trim().toLowerCase();
+
+    if (!cleanUsername) {
+      return jsonResponse({ success: false, message: 'Username panelis wajib diisi.' }, 400);
     }
 
-    const nextDisplay = (display_name || '').trim() || existing.display_name;
-    const nextPassword = (password || '').trim() || existing.password;
-    const nextActive = is_active !== undefined ? (is_active ? 1 : 0) : existing.is_active;
-
-    await env.DB.prepare(
-      `UPDATE panelists SET display_name = ?, password = ?, is_active = ?, updated_at = ? WHERE username = ?`
+    const existing = await env.DB.prepare(
+      `SELECT id, username, display_name, is_active FROM panelists WHERE username = ?`
     )
-      .bind(nextDisplay, nextPassword, nextActive, new Date().toISOString(), username)
-      .run();
+      .bind(cleanUsername)
+      .first();
 
-    return new Response(
-      JSON.stringify({
-        success: true,
-        message: `Akun ${nextDisplay} berhasil diperbarui`,
-      }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    if (!existing) {
+      return jsonResponse({ success: false, message: 'Akun panelis tidak ditemukan.' }, 404);
+    }
+
+    const nextDisplay = String(display_name || '').trim() || existing.display_name;
+    const nextActive = is_active !== undefined ? (is_active ? 1 : 0) : existing.is_active;
+    const nowIso = new Date().toISOString();
+
+    let generatedPassword = null;
+    let hashedPassword = null;
+
+    if (reset_password === true) {
+      generatedPassword = generateRandomPassword(12);
+      hashedPassword = await hashPassword(generatedPassword);
+    } else if (typeof password === 'string' && password.trim() !== '') {
+      const rawPwd = password.trim();
+      if (rawPwd.length < 8) {
+        return jsonResponse(
+          { success: false, message: 'Kata sandi baru panelis minimal 8 karakter.' },
+          400
+        );
+      }
+      hashedPassword = await hashPassword(rawPwd);
+    }
+
+    if (hashedPassword) {
+      await env.DB.prepare(
+        `UPDATE panelists SET display_name = ?, password = ?, is_active = ?, updated_at = ? WHERE username = ?`
+      )
+        .bind(nextDisplay, hashedPassword, nextActive, nowIso, cleanUsername)
+        .run();
+    } else {
+      await env.DB.prepare(
+        `UPDATE panelists SET display_name = ?, is_active = ?, updated_at = ? WHERE username = ?`
+      )
+        .bind(nextDisplay, nextActive, nowIso, cleanUsername)
+        .run();
+    }
+
+    const responsePayload = {
+      success: true,
+      message: generatedPassword
+        ? `Kata sandi ${nextDisplay} berhasil direset.`
+        : `Akun ${nextDisplay} berhasil diperbarui`,
+    };
+    if (generatedPassword) {
+      responsePayload.generatedPassword = generatedPassword;
+    }
+
+    return jsonResponse(responsePayload);
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memperbarui akun panelis.', err, {
+      event: 'admin_panelists_patch_error',
+    });
   }
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, data }) {
   try {
-    if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
     }
 
-    await ensureSchema(env.DB);
-    const body = await request.json();
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
+    }
+
     const action = body?.action || '';
 
-    // Action 0: Create a new Panelist account dynamically (e.g. panelis12, panelis13, ...)
+    // Action 0: Create a new Panelist account dynamically
     if (action === 'create_panelist') {
       const rawUsername = String(body.username || '')
         .trim()
-        .toLowerCase()
-        .replace(/[^a-z0-9_]/g, '');
+        .toLowerCase();
       const displayName = String(body.display_name || '').trim();
-      const password = String(body.password || '').trim();
+      let plainPassword = String(body.password || '').trim();
+      let generatedPassword = null;
 
-      if (!rawUsername || !displayName || !password) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'Username, nama tampilan, dan kata sandi wajib diisi' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
+      if (!/^[a-z0-9_]{3,32}$/.test(rawUsername)) {
+        return jsonResponse(
+          {
+            success: false,
+            message: 'Username hanya boleh huruf kecil, angka, atau garis bawah (3–32 karakter).',
+          },
+          400
+        );
+      }
+
+      if (!displayName) {
+        return jsonResponse(
+          { success: false, message: 'Nama tampilan panelis wajib diisi.' },
+          400
+        );
+      }
+
+      if (!plainPassword) {
+        plainPassword = generateRandomPassword(12);
+        generatedPassword = plainPassword;
+      } else if (plainPassword.length < 8) {
+        return jsonResponse(
+          { success: false, message: 'Kata sandi panelis minimal 8 karakter.' },
+          400
         );
       }
 
@@ -177,47 +192,47 @@ export async function onRequestPost({ request, env }) {
         .bind(rawUsername)
         .first();
       if (duplicate) {
-        return new Response(
-          JSON.stringify({ success: false, message: `Username "${rawUsername}" sudah digunakan` }),
-          { status: 409, headers: { 'Content-Type': 'application/json' } }
+        return jsonResponse(
+          { success: false, message: `Username "${rawUsername}" sudah digunakan.` },
+          409
         );
       }
 
       const now = new Date().toISOString();
+      const hashed = await hashPassword(plainPassword);
       await env.DB.prepare(
         `INSERT INTO panelists (username, display_name, password, is_active, updated_at) VALUES (?, ?, ?, 1, ?)`
       )
-        .bind(rawUsername, displayName, password, now)
+        .bind(rawUsername, displayName, hashed, now)
         .run();
 
       const created = await env.DB.prepare(
-        `SELECT id, username, display_name, password, is_active, updated_at FROM panelists WHERE username = ?`
+        `SELECT id, username, display_name, is_active, updated_at FROM panelists WHERE username = ?`
       )
         .bind(rawUsername)
         .first();
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          data: created,
-          message: `Akun ${displayName} (${rawUsername}) berhasil ditambahkan`,
-        }),
-        { status: 201, headers: { 'Content-Type': 'application/json' } }
-      );
-    }
-
-    // Action 1: Bulk apply 100-candidate schedule preset (matched by nama + perguruan_tinggi)
-    if (action === 'assign_schedule') {
-      const entries = Array.isArray(body.entries) ? body.entries : [];
-      if (entries.length === 0) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'Daftar jadwal kosong' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
-        );
+      const resBody = {
+        success: true,
+        data: created,
+        message: `Akun ${displayName} (${rawUsername}) berhasil ditambahkan`,
+      };
+      if (generatedPassword) {
+        resBody.generatedPassword = generatedPassword;
       }
 
+      return jsonResponse(resBody, 201);
+    }
+
+    // Action 1: Bulk apply 100-candidate schedule preset
+    if (action === 'assign_schedule') {
+      const entries =
+        Array.isArray(body.entries) && body.entries.length > 0
+          ? body.entries
+          : INTERVIEW_SCHEDULE_PRESET;
+
       const { results: allRegs } = await env.DB.prepare(
-        `SELECT id, reg_id, nama, perguruan_tinggi, status_seleksi FROM registrations`
+        `SELECT id, reg_id, nama, perguruan_tinggi, status_seleksi, interview_batch FROM registrations`
       ).all();
 
       const regs = allRegs || [];
@@ -227,46 +242,9 @@ export async function onRequestPost({ request, env }) {
       const unmatched = [];
 
       for (const entry of entries) {
-        const targetName = normalizeStr(entry.nama);
-        const targetCampus = normalizeStr(entry.perguruan_tinggi);
-
-        // 1. Exact normalized nama + campus substring/exact match
-        let found = regs.find(
-          (r) =>
-            !usedRegIds.has(r.id) &&
-            normalizeStr(r.nama) === targetName &&
-            (normalizeStr(r.perguruan_tinggi) === targetCampus ||
-              normalizeStr(r.perguruan_tinggi).includes(targetCampus) ||
-              targetCampus.includes(normalizeStr(r.perguruan_tinggi)))
-        );
-
-        // 2. Fallback: exact normalized nama if unique among remaining registrations
-        if (!found) {
-          const nameMatches = regs.filter(
-            (r) => !usedRegIds.has(r.id) && normalizeStr(r.nama) === targetName
-          );
-          if (nameMatches.length === 1) {
-            found = nameMatches[0];
-          } else if (nameMatches.length > 1 && targetCampus) {
-            // Pick best campus token overlap (handles e.g. Miftahul Jannah Unand vs UIN Banten)
-            const targetTokens = targetCampus.split(' ').filter((w) => w.length > 2);
-            let best = null;
-            let bestScore = -1;
-            for (const cand of nameMatches) {
-              const candCampus = normalizeStr(cand.perguruan_tinggi);
-              const overlap = targetTokens.filter((t) => candCampus.includes(t)).length;
-              if (overlap > bestScore) {
-                bestScore = overlap;
-                best = cand;
-              }
-            }
-            if (best && bestScore > 0) found = best;
-          }
-        }
-
+        const found = matchCandidateByNameAndCampus(entry, regs, usedRegIds);
         if (found) {
           usedRegIds.add(found.id);
-          // Also ensure matched candidate is at least Lolos Administrasi if currently Pending
           const shouldPromote = !found.status_seleksi || found.status_seleksi === 'Pending';
           if (shouldPromote) {
             statements.push(
@@ -293,37 +271,40 @@ export async function onRequestPost({ request, env }) {
               )
             );
           }
-          matched.push({ no: entry.no, nama: entry.nama, reg_id: found.reg_id, batch: entry.interview_batch });
+          matched.push({
+            no: entry.no,
+            nama: entry.nama,
+            reg_id: found.reg_id,
+            batch: entry.interview_batch,
+          });
         } else {
-          unmatched.push({ no: entry.no, nama: entry.nama, perguruan_tinggi: entry.perguruan_tinggi, batch: entry.interview_batch });
+          unmatched.push({
+            no: entry.no,
+            nama: entry.nama,
+            perguruan_tinggi: entry.perguruan_tinggi,
+            batch: entry.interview_batch,
+          });
         }
       }
 
-      // Execute in chunks of 40 for Cloudflare D1 batch safety
       for (let i = 0; i < statements.length; i += 40) {
         await env.DB.batch(statements.slice(i, i + 40));
       }
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          matchedCount: matched.length,
-          unmatchedCount: unmatched.length,
-          unmatched,
-          message: `Jadwal wawancara berhasil diterapkan ke ${matched.length} dari ${entries.length} pendaftar.`,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        matchedCount: matched.length,
+        unmatchedCount: unmatched.length,
+        unmatched,
+        message: `Jadwal wawancara berhasil diterapkan ke ${matched.length} dari ${entries.length} pendaftar.`,
+      });
     }
 
-    // Action 2: Update panelist assignment for an entire block (Blok 01..Blok 10; both panelist_1 and panelist_2 can be cleared)
+    // Action 2: Update panelist assignment for an entire block
     if (action === 'update_block_panelists') {
       const { interview_batch, panelist_1 = '', panelist_2 = '' } = body;
       if (!interview_batch) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'Blok wajib diisi' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ success: false, message: 'Blok wajib diisi.' }, 400);
       }
 
       await env.DB.prepare(
@@ -339,23 +320,17 @@ export async function onRequestPost({ request, env }) {
           ? `Panelis untuk ${interview_batch} diperbarui (${panelist_1})`
           : `Panelis untuk ${interview_batch} dikosongkan (menunggu konfirmasi)`;
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: msg,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: true, message: msg });
     }
 
     // Action 3: Update schedule/panelists for a single candidate
     if (action === 'update_candidate_schedule') {
       const { id, interview_date, interview_batch, panelist_1, panelist_2 } = body;
       if (!id) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'ID pendaftar wajib diisi' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ success: false, message: 'ID pendaftar wajib diisi.' }, 400);
+      }
+      if (interview_date && !ALLOWED_INTERVIEW_DATES.has(interview_date)) {
+        return jsonResponse({ success: false, message: 'Tanggal wawancara tidak valid.' }, 400);
       }
 
       await env.DB.prepare(
@@ -364,20 +339,16 @@ export async function onRequestPost({ request, env }) {
         .bind(interview_date || '', interview_batch || '', panelist_1 || '', panelist_2 || '', id)
         .run();
 
-      return new Response(
-        JSON.stringify({ success: true, message: 'Jadwal & panelis pendaftar berhasil diperbarui' }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        message: 'Jadwal & panelis pendaftar berhasil diperbarui',
+      });
     }
 
-    return new Response(
-      JSON.stringify({ success: false, message: 'Aksi tidak dikenal' }),
-      { status: 400, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: false, message: 'Aksi tidak dikenal.' }, 400);
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memproses permintaan panelis.', err, {
+      event: 'admin_panelists_post_error',
+    });
   }
 }

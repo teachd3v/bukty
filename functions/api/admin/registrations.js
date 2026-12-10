@@ -1,286 +1,372 @@
 // Cloudflare Pages Function: GET / PATCH / DELETE / POST /api/admin/registrations (BUKTY 2026)
+import {
+  ADMIN_PASSING_SCORE,
+  calculateBuktyScores,
+  checkBuktyEligibility,
+  evaluateAdminScreening,
+  matchCandidateByNameAndCampus,
+} from '../../../shared/buktyScoring.js';
+import { getSessionFromRequest } from '../../lib/auth.js';
+import { errorResponse, jsonResponse, logError } from '../../lib/http.js';
+import { PANTUKHIR_RECIPIENTS_PRESET } from '../../lib/presets/pantukhirRecipients.js';
+import {
+  ALLOWED_REGISTRATION_STATUSES,
+  isValidUploadedFilesMap,
+} from '../../lib/validation.js';
 
-const TARGET_PROVINCES = [
-  'jawa timur',
-  'jawa barat',
-  'di yogyakarta',
-  'yogyakarta',
-  'sumatera barat',
-  'sumatera utara',
-  'dki jakarta',
-  'banten',
-  'sumatera selatan',
-  'sulawesi selatan',
-  'riau',
-  'lampung',
-  'jawa tengah',
-  'aceh',
-  'nanggroe aceh darussalam',
-];
-
-function parseRp(val) {
-  if (!val) return 0;
-  return parseFloat(val.toString().replace(/[^0-9]/g, '')) || 0;
-}
-
-function isQualifiedBukty(r) {
-  const religion = (r.agama || '').trim().toLowerCase();
-  if (religion !== 'islam') return false;
-
-  const prov = (r.provinsi || '').trim().toLowerCase();
-  if (!TARGET_PROVINCES.includes(prov)) return false;
-
-  const jenisPt = (r.jenis_pt || 'PTN').trim().toUpperCase();
-  if (jenisPt !== 'PTN') return false;
-
-  const isMaba = (r.status_mahasiswa || '') === 'Mahasiswa Baru';
-  const ipkVal = parseFloat(String(r.ipk || '').replace(',', '.')) || 0;
-  if (!isMaba && ipkVal < 3.0) return false;
-
-  const otherSch = (r.sedang_beasiswa_lain || '').trim().toLowerCase();
-  if (otherSch === 'ya' || otherSch === 'pernah') return false;
-
-  return true;
-}
-
-// BUKTY Priority Scoring: 35% Status Yatim + 45% Rasio Beban UKT + 20% Tanggungan
-function calculateScores(r) {
-  const ukt = parseRp(r.nominal_ukt);
-  const income = parseRp(r.penghasilan_ortu);
-  const adjustedIncome = income === 0 ? 100000 : income;
-  const ratio = ukt / adjustedIncome;
-
-  const score_ratio = Math.min(ratio * 100, 100);
-
-  const yatimRaw = (r.status_yatim || '').trim().toLowerCase();
-  const kondisiRaw = (r.kondisi_khusus || '').trim().toLowerCase();
-  let score_yatim = 30;
-  if (yatimRaw === 'yatim piatu') score_yatim = 100;
-  else if (yatimRaw === 'yatim') score_yatim = 90;
-  else if (!yatimRaw && kondisiRaw.includes('meninggal')) score_yatim = 90;
-
-  const tanggungan = parseInt(r.jumlah_tanggungan, 10) || 0;
-  let score_tanggungan = 30;
-  if (tanggungan >= 5) score_tanggungan = 100;
-  else if (tanggungan === 4) score_tanggungan = 85;
-  else if (tanggungan === 3) score_tanggungan = 70;
-  else if (tanggungan === 2) score_tanggungan = 50;
-
-  const score_total = (score_yatim * 0.35) + (score_ratio * 0.45) + (score_tanggungan * 0.20);
-
-  return {
-    score_yatim,
-    score_ratio: parseFloat(score_ratio.toFixed(2)),
-    score_tanggungan,
-    score_total: parseFloat(score_total.toFixed(2)),
-    raw_ratio: ratio,
-    raw_ukt: ukt,
-    raw_tanggungan: tanggungan,
-  };
-}
-
-function normalizeStr(val) {
-  return String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-function compactStr(val) {
-  return String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .trim();
-}
-
-const CAMPUS_STOP_WORDS = new Set([
-  'universitas',
-  'institut',
-  'politeknik',
-  'negeri',
-  'islam',
-  'agama',
-  'uin',
-  'iain',
-  'stain',
-  'dan',
-  'di',
-]);
-
-function pipelinePriority(r) {
-  let p = 0;
-  if ((r.interview_batch || '').trim()) p += 4;
-  if (['Diterima', 'Lolos Administrasi', 'Cadangan'].includes(r.status_seleksi)) p += 2;
-  return p;
-}
-
-function pickBestByPipeline(list) {
-  if (!list || list.length === 0) return null;
-  return [...list].sort((a, b) => {
-    const diff = pipelinePriority(b) - pipelinePriority(a);
-    if (diff !== 0) return diff;
-    return (a.id || 0) - (b.id || 0);
-  })[0];
-}
-
-function isNameMatch(regNama, targetName, targetCompact) {
-  if (!targetName && !targetCompact) return false;
-  if (normalizeStr(regNama) === targetName) return true;
-  if (targetCompact && compactStr(regNama) === targetCompact) return true;
-  return false;
-}
-
-export async function onRequestGet({ request, env }) {
+function isInPipelineRow(r) {
+  if (!r) return false;
+  if (['Lolos Administrasi', 'Diterima', 'Cadangan'].includes(r.status_seleksi)) return true;
+  if (!r.interview_json) return false;
   try {
-    const url = new URL(request.url);
-    const search = url.searchParams.get('search') || '';
-    const status = url.searchParams.get('status') || '';
-    const panelist = (url.searchParams.get('panelist') || '').trim().toLowerCase();
-
-    let results = [];
-
-    if (env && env.DB) {
-      // Ensure scheduling columns exist seamlessly
-      for (const col of ['interview_date', 'interview_batch', 'panelist_1', 'panelist_2']) {
-        try {
-          await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN ${col} TEXT`).run();
-        } catch (e) {}
+    const parsed = typeof r.interview_json === 'string' ? JSON.parse(r.interview_json) : r.interview_json;
+    if (!parsed || typeof parsed !== 'object') return false;
+    if (parsed.panelistEvaluations && typeof parsed.panelistEvaluations === 'object') {
+      for (const ev of Object.values(parsed.panelistEvaluations)) {
+        if (!ev || typeof ev !== 'object') continue;
+        const vCount = Object.values(ev.verifications || {}).filter((v) => v === 'pass' || v === 'fail').length;
+        const sCount = Object.values(ev.scores || {}).filter((v) => Number(v) >= 1 && Number(v) <= 4).length;
+        if (vCount > 0 || sCount > 0) return true;
       }
-
-      let query = `SELECT * FROM registrations WHERE 1=1`;
-      const params = [];
-
-      if (panelist) {
-        query += ` AND (panelist_1 = ? OR panelist_2 = ?)`;
-        params.push(panelist, panelist);
-      }
-
-      if (search) {
-        query += ` AND (nama LIKE ? OR nim LIKE ? OR perguruan_tinggi LIKE ? OR reg_id LIKE ? OR provinsi LIKE ?)`;
-        const term = `%${search}%`;
-        params.push(term, term, term, term, term);
-      }
-
-      if (status && status !== 'Semua') {
-        query += ` AND status_seleksi = ?`;
-        params.push(status);
-      }
-
-      query += ` ORDER BY id DESC`;
-
-      const stmt = env.DB.prepare(query);
-      const res = params.length > 0 ? await stmt.bind(...params).all() : await stmt.all();
-      results = res.results || [];
     }
-
-    return new Response(
-      JSON.stringify({ success: true, data: results }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
-  } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message, data: [] }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    const vCount = Object.values(parsed.verifications || {}).filter((v) => v === 'pass' || v === 'fail').length;
+    const sCount = Object.values(parsed.scores || {}).filter((v) => Number(v) >= 1 && Number(v) <= 4).length;
+    return vCount > 0 || sCount > 0;
+  } catch {
+    return false;
   }
 }
 
-export async function onRequestPatch({ request, env }) {
-  try {
-    const body = await request.json();
+function buildSummary(rows) {
+  let pending = 0;
+  let lolos = 0;
+  let diterima = 0;
+  let cadangan = 0;
+  let tidakLolos = 0;
+  let pipeline = 0;
+  let totalNominal = 0;
+  let saranLolos = 0;
+  let saranGugur = 0;
+  const pendingSaranGugurIds = [];
+  const campusSet = new Set();
 
-    // Mode A0: Concurrency-Safe Panelist Independent Evaluation Merge (never overwrites other panelist or status_seleksi)
-    if (body.panelist_evaluation && body.id && body.panelist_username) {
-      const panelistUsername = String(body.panelist_username).trim().toLowerCase();
-      if (env && env.DB) {
-        try {
-          await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN interview_json TEXT`).run();
-        } catch (e) {}
+  for (const r of rows) {
+    const st = r.status_seleksi || 'Pending';
+    if (st === 'Pending' || !r.status_seleksi) pending += 1;
+    else if (st === 'Lolos Administrasi') lolos += 1;
+    else if (st === 'Diterima') diterima += 1;
+    else if (st === 'Cadangan') cadangan += 1;
+    else if (st === 'Tidak Lolos') tidakLolos += 1;
 
-        const existing = await env.DB.prepare(
-          `SELECT id, interview_json, panelist_1, panelist_2 FROM registrations WHERE id = ?`
-        )
-          .bind(body.id)
-          .first();
+    if (isInPipelineRow(r)) pipeline += 1;
 
-        if (!existing) {
-          return new Response(
-            JSON.stringify({ success: false, message: 'Data pendaftar tidak ditemukan' }),
-            { status: 404, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
+    const campus = String(r.perguruan_tinggi || '').trim().toLowerCase();
+    if (campus) campusSet.add(campus);
 
-        // Verify panelist is assigned to this candidate
-        const p1 = (existing.panelist_1 || '').trim().toLowerCase();
-        const p2 = (existing.panelist_2 || '').trim().toLowerCase();
-        if (p1 !== panelistUsername && p2 !== panelistUsername) {
-          return new Response(
-            JSON.stringify({
-              success: false,
-              message: 'Anda tidak memiliki akses untuk menilai pendaftar ini',
-            }),
-            { status: 403, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
+    const uktVal = parseInt(String(r.nominal_ukt || '0').replace(/\D/g, ''), 10) || 0;
+    totalNominal += uktVal;
 
-        let currentObj = {};
-        try {
-          currentObj = existing.interview_json ? JSON.parse(existing.interview_json) : {};
-          if (!currentObj || typeof currentObj !== 'object') currentObj = {};
-        } catch (e) {
-          currentObj = {};
-        }
-
-        const nextPanelistEvals = {
-          ...(currentObj.panelistEvaluations && typeof currentObj.panelistEvaluations === 'object'
-            ? currentObj.panelistEvaluations
-            : {}),
-          [panelistUsername]: {
-            ...body.panelist_evaluation,
-            interviewerName:
-              body.panelist_display_name ||
-              body.panelist_evaluation.interviewerName ||
-              panelistUsername,
-            updatedAt: new Date().toISOString(),
-          },
-        };
-
-        const mergedJson = JSON.stringify({
-          ...currentObj,
-          panelistEvaluations: nextPanelistEvals,
-          updatedAt: new Date().toISOString(),
-        });
-
-        await env.DB.prepare(`UPDATE registrations SET interview_json = ? WHERE id = ?`)
-          .bind(mergedJson, body.id)
-          .run();
-
-        return new Response(
-          JSON.stringify({
-            success: true,
-            interview_json: mergedJson,
-            message: 'Penilaian panelis berhasil disimpan',
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
+    const scr = evaluateAdminScreening(r, ADMIN_PASSING_SCORE);
+    if (scr.isRecommendedPass) {
+      saranLolos += 1;
+    } else {
+      saranGugur += 1;
+      if (!r.status_seleksi || r.status_seleksi === 'Pending') {
+        pendingSaranGugurIds.push(r.id);
       }
+    }
+  }
 
-      return new Response(
-        JSON.stringify({ success: true, message: 'Penilaian panelis tersimpan (mode lokal)' }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+  return {
+    total: rows.length,
+    pending,
+    lolos,
+    diterima,
+    cadangan,
+    tidakLolos,
+    pipeline,
+    uniqueCampuses: campusSet.size,
+    totalNominal,
+    saranLolos,
+    saranGugur,
+    pendingSaranGugurIds,
+  };
+}
+
+export async function onRequestGet({ request, env, data }) {
+  try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.', data: [] }, 401, {
+        'Cache-Control': 'no-store',
+      });
+    }
+
+    const url = new URL(request.url);
+    const search = (url.searchParams.get('search') || '').trim();
+    const status = (url.searchParams.get('status') || '').trim();
+    const provinsi = (url.searchParams.get('provinsi') || '').trim();
+    const statusYatim = (url.searchParams.get('status_yatim') || '').trim();
+    const adminRec = (url.searchParams.get('admin_rec') || '').trim();
+    const sortOrder = (url.searchParams.get('sort') || 'newest').trim();
+    const pipelineOnly = url.searchParams.get('pipeline') === '1';
+    const wantAll = url.searchParams.get('all') === '1';
+
+    const requestedPage = parseInt(url.searchParams.get('page') || '1', 10);
+    const page = Number.isFinite(requestedPage) && requestedPage > 0 ? requestedPage : 1;
+    const requestedLimit = parseInt(url.searchParams.get('limit') || '25', 10);
+    const limit = wantAll
+      ? 2000
+      : Math.min(100, Math.max(1, Number.isFinite(requestedLimit) ? requestedLimit : 25));
+
+    // RBAC: Panelists are strictly forced to their own assigned username
+    const enforcedPanelist =
+      session.role === 'panelist'
+        ? session.username.toLowerCase()
+        : (url.searchParams.get('panelist') || '').trim().toLowerCase();
+
+    if (!env || !env.DB) {
+      return jsonResponse(
+        {
+          success: true,
+          data: [],
+          pagination: { page: 1, limit, total: 0, totalPages: 0 },
+          summary: buildSummary([]),
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
       );
     }
 
-    // Mode A1: Bulk Apply Official Pantukhir Recipients Preset (matched by nama + perguruan_tinggi)
-    if (body.action === 'apply_pantukhir_preset') {
-      const entries = Array.isArray(body.entries) ? body.entries : [];
-      if (entries.length === 0) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'Daftar penerima Pantukhir kosong' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
+    // Fetch summary rows scoped to role (global for admin, assigned-only for panelist)
+    let scopeSql = `SELECT * FROM registrations WHERE 1=1`;
+    const scopeParams = [];
+    if (enforcedPanelist) {
+      scopeSql += ` AND (LOWER(COALESCE(panelist_1, '')) = ? OR LOWER(COALESCE(panelist_2, '')) = ?)`;
+      scopeParams.push(enforcedPanelist, enforcedPanelist);
+    }
+    scopeSql += ` ORDER BY id DESC`;
+
+    const scopeStmt = env.DB.prepare(scopeSql);
+    const scopeRes = scopeParams.length > 0 ? await scopeStmt.bind(...scopeParams).all() : await scopeStmt.all();
+    const allScopedRows = scopeRes.results || [];
+    const summary = buildSummary(allScopedRows);
+
+    // Apply requested filters
+    let filtered = allScopedRows;
+
+    if (pipelineOnly) {
+      filtered = filtered.filter((r) => isInPipelineRow(r));
+    }
+
+    if (search) {
+      const q = search.toLowerCase();
+      filtered = filtered.filter(
+        (r) =>
+          String(r.nama || '').toLowerCase().includes(q) ||
+          String(r.nim || '').toLowerCase().includes(q) ||
+          String(r.perguruan_tinggi || '').toLowerCase().includes(q) ||
+          String(r.reg_id || '').toLowerCase().includes(q) ||
+          String(r.provinsi || '').toLowerCase().includes(q)
+      );
+    }
+
+    if (status && status !== 'Semua') {
+      filtered = filtered.filter((r) => (r.status_seleksi || 'Pending') === status);
+    }
+
+    if (provinsi && provinsi !== 'Semua') {
+      filtered = filtered.filter((r) => r.provinsi === provinsi);
+    }
+
+    if (statusYatim && statusYatim !== 'Semua') {
+      filtered = filtered.filter((r) => r.status_yatim === statusYatim);
+    }
+
+    if (adminRec === 'SARAN_LOLOS' || adminRec === 'SARAN_GUGUR') {
+      filtered = filtered.filter((r) => evaluateAdminScreening(r, ADMIN_PASSING_SCORE).recommendation === adminRec);
+    }
+
+    if (sortOrder === 'score_desc' || sortOrder === 'score_asc') {
+      filtered = [...filtered].sort((a, b) => {
+        const sA = calculateBuktyScores(a).score_total;
+        const sB = calculateBuktyScores(b).score_total;
+        return sortOrder === 'score_asc' ? sA - sB : sB - sA;
+      });
+    }
+
+    const total = filtered.length;
+    const totalPages = total === 0 ? 0 : Math.ceil(total / limit);
+    const safePage = totalPages === 0 ? 1 : Math.min(page, totalPages);
+    const sliced = wantAll ? filtered.slice(0, 2000) : filtered.slice((safePage - 1) * limit, safePage * limit);
+
+    return jsonResponse(
+      {
+        success: true,
+        data: sliced,
+        pagination: {
+          page: safePage,
+          limit,
+          total,
+          totalPages,
+        },
+        summary,
+      },
+      200,
+      { 'Cache-Control': 'no-store' }
+    );
+  } catch (err) {
+    return errorResponse(500, 'Gagal memuat data pendaftar.', err, {
+      event: 'admin_registrations_get_error',
+    });
+  }
+}
+
+export async function onRequestPatch({ request, env, data }) {
+  try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401, {
+        'Cache-Control': 'no-store',
+      });
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
+    }
+
+    // RBAC: Panelists may ONLY submit Mode A0 independent evaluation for candidates assigned to them
+    if (session.role === 'panelist') {
+      if (!body || !body.panelist_evaluation || !body.id) {
+        return jsonResponse(
+          { success: false, message: 'Akses ditolak. Panelis hanya dapat menyimpan penilaian wawancara.' },
+          403,
+          { 'Cache-Control': 'no-store' }
         );
       }
+
+      if (!env || !env.DB) {
+        return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+      }
+
+      const panelistUsername = session.username.toLowerCase();
+      const existing = await env.DB.prepare(
+        `SELECT id, interview_json, panelist_1, panelist_2 FROM registrations WHERE id = ?`
+      )
+        .bind(body.id)
+        .first();
+
+      if (!existing) {
+        return jsonResponse({ success: false, message: 'Data pendaftar tidak ditemukan.' }, 404);
+      }
+
+      const p1 = String(existing.panelist_1 || '').trim().toLowerCase();
+      const p2 = String(existing.panelist_2 || '').trim().toLowerCase();
+      if (p1 !== panelistUsername && p2 !== panelistUsername) {
+        return jsonResponse(
+          { success: false, message: 'Anda tidak memiliki akses untuk menilai pendaftar ini.' },
+          403
+        );
+      }
+
+      let currentObj = {};
+      try {
+        currentObj = existing.interview_json ? JSON.parse(existing.interview_json) : {};
+        if (!currentObj || typeof currentObj !== 'object') currentObj = {};
+      } catch {
+        currentObj = {};
+      }
+
+      const evalPayload =
+        body.panelist_evaluation && typeof body.panelist_evaluation === 'object'
+          ? body.panelist_evaluation
+          : {};
+
+      const nextPanelistEvals = {
+        ...(currentObj.panelistEvaluations && typeof currentObj.panelistEvaluations === 'object'
+          ? currentObj.panelistEvaluations
+          : {}),
+        [panelistUsername]: {
+          ...evalPayload,
+          interviewerName: session.displayName || panelistUsername,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+
+      const mergedJson = JSON.stringify({
+        ...currentObj,
+        panelistEvaluations: nextPanelistEvals,
+        updatedAt: new Date().toISOString(),
+      });
+
+      await env.DB.prepare(`UPDATE registrations SET interview_json = ? WHERE id = ?`)
+        .bind(mergedJson, body.id)
+        .run();
+
+      return jsonResponse(
+        {
+          success: true,
+          interview_json: mergedJson,
+          message: 'Penilaian panelis berhasil disimpan',
+        },
+        200,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
+
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
+    }
+
+    // Admin Mode A0: optional direct panelist_evaluation test/override if admin calls it
+    if (body.panelist_evaluation && body.id && body.panelist_username) {
+      if (!env || !env.DB) {
+        return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+      }
+      const panelistUsername = String(body.panelist_username).trim().toLowerCase();
+      const existing = await env.DB.prepare(
+        `SELECT id, interview_json FROM registrations WHERE id = ?`
+      )
+        .bind(body.id)
+        .first();
+      if (!existing) {
+        return jsonResponse({ success: false, message: 'Data pendaftar tidak ditemukan.' }, 404);
+      }
+      let currentObj = {};
+      try {
+        currentObj = existing.interview_json ? JSON.parse(existing.interview_json) : {};
+        if (!currentObj || typeof currentObj !== 'object') currentObj = {};
+      } catch {
+        currentObj = {};
+      }
+      const nextPanelistEvals = {
+        ...(currentObj.panelistEvaluations || {}),
+        [panelistUsername]: {
+          ...body.panelist_evaluation,
+          interviewerName: body.panelist_display_name || panelistUsername,
+          updatedAt: new Date().toISOString(),
+        },
+      };
+      const mergedJson = JSON.stringify({
+        ...currentObj,
+        panelistEvaluations: nextPanelistEvals,
+        updatedAt: new Date().toISOString(),
+      });
+      await env.DB.prepare(`UPDATE registrations SET interview_json = ? WHERE id = ?`)
+        .bind(mergedJson, body.id)
+        .run();
+      return jsonResponse({ success: true, interview_json: mergedJson, message: 'Penilaian panelis berhasil disimpan' });
+    }
+
+    // Admin Mode A1: Bulk Apply Official Pantukhir Recipients Preset
+    if (body.action === 'apply_pantukhir_preset') {
+      const entries =
+        Array.isArray(body.entries) && body.entries.length > 0
+          ? body.entries
+          : PANTUKHIR_RECIPIENTS_PRESET;
 
       const resetNonListed = body.resetNonListed !== false;
       const allowedResetStatuses = ['Cadangan', 'Lolos Administrasi', 'Tidak Lolos'];
@@ -289,15 +375,8 @@ export async function onRequestPatch({ request, env }) {
         : 'Cadangan';
 
       if (!env || !env.DB) {
-        return new Response(
-          JSON.stringify({ success: true, localFallback: true, message: 'Mode lokal tanpa D1' }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
+        return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
       }
-
-      try {
-        await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN interview_batch TEXT`).run();
-      } catch (e) {}
 
       const { results: allRegs } = await env.DB.prepare(
         `SELECT id, reg_id, nama, perguruan_tinggi, provinsi, status_seleksi, interview_batch FROM registrations`
@@ -313,86 +392,7 @@ export async function onRequestPatch({ request, env }) {
       let alreadyAcceptedCount = 0;
 
       for (const entry of entries) {
-        const targetName = normalizeStr(entry?.nama);
-        const targetCompact = compactStr(entry?.nama);
-        const targetCampus = normalizeStr(entry?.perguruan_tinggi);
-        const available = regs.filter((r) => !usedIds.has(r.id));
-
-        // Tier 1: Exact normalized name + exact normalized campus
-        const tier1Matches = available.filter(
-          (r) =>
-            isNameMatch(r.nama, targetName, targetCompact) &&
-            normalizeStr(r.perguruan_tinggi) === targetCampus
-        );
-        let found = pickBestByPipeline(tier1Matches);
-
-        // Tier 2: Exact normalized name + substring campus match
-        if (!found && targetCampus) {
-          const tier2Matches = available.filter((r) => {
-            if (!isNameMatch(r.nama, targetName, targetCompact)) return false;
-            const candCampus = normalizeStr(r.perguruan_tinggi);
-            return (
-              candCampus &&
-              (candCampus.includes(targetCampus) || targetCampus.includes(candCampus))
-            );
-          });
-          found = pickBestByPipeline(tier2Matches);
-        }
-
-        // Tier 3: Name match with disambiguation if multiple candidates share the same name
-        if (!found) {
-          const nameMatches = available.filter((r) =>
-            isNameMatch(r.nama, targetName, targetCompact)
-          );
-          if (nameMatches.length === 1) {
-            found = nameMatches[0];
-          } else if (nameMatches.length > 1 && targetCampus) {
-            const allTokens = targetCampus.split(' ').filter((w) => w.length > 2);
-            const distinctiveTokens = allTokens.filter((w) => !CAMPUS_STOP_WORDS.has(w));
-            let best = null;
-            let bestDistinctive = -1;
-            let bestTotal = -1;
-            let bestPriority = -1;
-
-            for (const cand of nameMatches) {
-              const candCampus = normalizeStr(cand.perguruan_tinggi);
-              const candTokens = new Set(candCampus.split(' ').filter((w) => w.length > 2));
-              const distinctiveOverlap = distinctiveTokens.filter(
-                (t) => candCampus.includes(t) || candTokens.has(t)
-              ).length;
-              const totalOverlap = allTokens.filter(
-                (t) => candCampus.includes(t) || candTokens.has(t)
-              ).length;
-              const prio = pipelinePriority(cand);
-
-              if (
-                distinctiveOverlap > bestDistinctive ||
-                (distinctiveOverlap === bestDistinctive && totalOverlap > bestTotal) ||
-                (distinctiveOverlap === bestDistinctive &&
-                  totalOverlap === bestTotal &&
-                  prio > bestPriority) ||
-                (distinctiveOverlap === bestDistinctive &&
-                  totalOverlap === bestTotal &&
-                  prio === bestPriority &&
-                  best &&
-                  (cand.id || 0) < (best.id || 0))
-              ) {
-                best = cand;
-                bestDistinctive = distinctiveOverlap;
-                bestTotal = totalOverlap;
-                bestPriority = prio;
-              }
-            }
-
-            if (
-              best &&
-              (bestDistinctive > 0 || (distinctiveTokens.length === 0 && bestTotal > 0))
-            ) {
-              found = best;
-            }
-          }
-        }
-
+        const found = matchCandidateByNameAndCampus(entry, regs, usedIds);
         if (found) {
           usedIds.add(found.id);
           if (found.status_seleksi !== 'Diterima') {
@@ -401,9 +401,9 @@ export async function onRequestPatch({ request, env }) {
                 found.id
               )
             );
-            updatedCount++;
+            updatedCount += 1;
           } else {
-            alreadyAcceptedCount++;
+            alreadyAcceptedCount += 1;
           }
           matched.push({
             no: entry.no,
@@ -450,204 +450,223 @@ export async function onRequestPatch({ request, env }) {
       ).first();
       const totalDiterimaNow = Number(countRow?.cnt || 0);
 
-      return new Response(
-        JSON.stringify({
-          success: true,
-          matchedCount: matched.length,
-          updatedCount,
-          alreadyAcceptedCount,
-          unmatchedCount: unmatched.length,
-          resetCount: resetList.length,
-          totalDiterimaNow,
-          matched,
-          unmatched,
-          resetList,
-          message: `Penetapan Pantukhir selesai: ${matched.length}/${entries.length} penerima cocok dan berstatus Diterima.`,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({
+        success: true,
+        matchedCount: matched.length,
+        updatedCount,
+        alreadyAcceptedCount,
+        unmatchedCount: unmatched.length,
+        resetCount: resetList.length,
+        totalDiterimaNow,
+        matched,
+        unmatched,
+        resetList,
+        message: `Penetapan Pantukhir selesai: ${matched.length}/${entries.length} penerima cocok dan berstatus Diterima.`,
+      });
     }
 
-    // Mode A: Batch Status Updates (e.g. Auto-Assign Top 32 Interview Recipients)
+    // Admin Mode A: Batch Status Updates
     if (Array.isArray(body.updates) && body.updates.length > 0) {
-      if (env && env.DB) {
-        const statements = body.updates
-          .filter((u) => u && u.id && u.status_seleksi)
-          .map((u) =>
-            env.DB.prepare(`UPDATE registrations SET status_seleksi = ? WHERE id = ?`).bind(
-              u.status_seleksi,
-              u.id
-            )
+      for (const u of body.updates) {
+        if (!u || !u.id || !ALLOWED_REGISTRATION_STATUSES.includes(u.status_seleksi)) {
+          return jsonResponse(
+            { success: false, message: 'Data status batch mengandung nilai tidak valid.' },
+            400
           );
-        if (statements.length > 0) {
-          await env.DB.batch(statements);
         }
       }
-      return new Response(
-        JSON.stringify({
-          success: true,
-          message: `${body.updates.length} status penerima BUKTY berhasil diperbarui secara otomatis`,
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+
+      if (!env || !env.DB) {
+        return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+      }
+
+      const statements = body.updates.map((u) =>
+        env.DB.prepare(`UPDATE registrations SET status_seleksi = ? WHERE id = ?`).bind(
+          u.status_seleksi,
+          u.id
+        )
       );
+      for (let i = 0; i < statements.length; i += 40) {
+        await env.DB.batch(statements.slice(i, i + 40));
+      }
+
+      return jsonResponse({
+        success: true,
+        message: `${body.updates.length} status penerima BUKTY berhasil diperbarui secara otomatis`,
+      });
     }
 
-    // Mode B: Single Candidate Update (Status, Catatan, Interview JSON, or Uploaded Files JSON)
+    // Admin Mode B: Single Candidate Update
     const { id, status_seleksi, catatan_admin, interview_json, uploaded_files_json } = body;
 
     if (!id || (!status_seleksi && typeof uploaded_files_json !== 'string')) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'ID dan data pembaruan wajib diisi' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'ID dan data pembaruan wajib diisi.' }, 400);
     }
 
-    let candidate = null;
+    if (status_seleksi && !ALLOWED_REGISTRATION_STATUSES.includes(status_seleksi)) {
+      return jsonResponse({ success: false, message: 'Nilai status_seleksi tidak valid.' }, 400);
+    }
 
-    if (env && env.DB) {
-      if (typeof uploaded_files_json === 'string' && !status_seleksi) {
-        await env.DB.prepare(`
-          UPDATE registrations
-          SET uploaded_files_json = ?
-          WHERE id = ?
-        `).bind(uploaded_files_json, id).run();
-      } else {
-        // Ensure interview_json column exists for seamless migration on existing D1 databases
-        if (interview_json !== undefined) {
-          try {
-            await env.DB.prepare(`ALTER TABLE registrations ADD COLUMN interview_json TEXT`).run();
-          } catch (alterErr) {
-            // Column already exists; safe to ignore
-          }
+    if (typeof uploaded_files_json === 'string') {
+      try {
+        const parsedFiles = JSON.parse(uploaded_files_json);
+        if (!isValidUploadedFilesMap(parsedFiles)) {
+          return jsonResponse({ success: false, message: 'Format tautan berkas tidak valid.' }, 400);
         }
+      } catch {
+        return jsonResponse({ success: false, message: 'Format uploaded_files_json tidak valid.' }, 400);
+      }
+    }
 
-        if (interview_json !== undefined && catatan_admin !== undefined) {
-          await env.DB.prepare(`
-            UPDATE registrations
-            SET status_seleksi = ?, catatan_admin = ?, interview_json = ?
-            WHERE id = ?
-          `).bind(
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
+
+    if (typeof uploaded_files_json === 'string' && !status_seleksi) {
+      await env.DB.prepare(`UPDATE registrations SET uploaded_files_json = ? WHERE id = ?`)
+        .bind(uploaded_files_json, id)
+        .run();
+    } else {
+      if (interview_json !== undefined && catatan_admin !== undefined) {
+        await env.DB.prepare(
+          `UPDATE registrations SET status_seleksi = ?, catatan_admin = ?, interview_json = ? WHERE id = ?`
+        )
+          .bind(
             status_seleksi,
             catatan_admin || '',
             typeof interview_json === 'string' ? interview_json : JSON.stringify(interview_json),
             id
-          ).run();
-        } else if (catatan_admin !== undefined) {
-          await env.DB.prepare(`
-            UPDATE registrations
-            SET status_seleksi = ?, catatan_admin = ?
-            WHERE id = ?
-          `).bind(status_seleksi, catatan_admin || '', id).run();
-        } else {
-          await env.DB.prepare(`
-            UPDATE registrations
-            SET status_seleksi = ?
-            WHERE id = ?
-          `).bind(status_seleksi, id).run();
-        }
-
-        if (typeof uploaded_files_json === 'string') {
-          await env.DB.prepare(`
-            UPDATE registrations
-            SET uploaded_files_json = ?
-            WHERE id = ?
-          `).bind(uploaded_files_json, id).run();
-        }
+          )
+          .run();
+      } else if (catatan_admin !== undefined) {
+        await env.DB.prepare(`UPDATE registrations SET status_seleksi = ?, catatan_admin = ? WHERE id = ?`)
+          .bind(status_seleksi, catatan_admin || '', id)
+          .run();
+      } else {
+        await env.DB.prepare(`UPDATE registrations SET status_seleksi = ? WHERE id = ?`)
+          .bind(status_seleksi, id)
+          .run();
       }
 
-      candidate = await env.DB.prepare(`SELECT * FROM registrations WHERE id = ?`).bind(id).first();
+      if (typeof uploaded_files_json === 'string') {
+        await env.DB.prepare(`UPDATE registrations SET uploaded_files_json = ? WHERE id = ?`)
+          .bind(uploaded_files_json, id)
+          .run();
+      }
     }
+
+    const candidate = await env.DB.prepare(`SELECT * FROM registrations WHERE id = ?`).bind(id).first();
 
     // Google Sheets Realtime Webhook Sync
     if (candidate && env && env.GOOGLE_SHEET_WEBHOOK) {
       try {
-        const scores = calculateScores(candidate);
-        const payload = {
-          ...candidate,
-          ...scores,
-        };
+        const scores = calculateBuktyScores(candidate);
+        const payload = { ...candidate, ...scores };
 
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
 
-        await fetch(env.GOOGLE_SHEET_WEBHOOK, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(payload),
-          signal: controller.signal,
-        });
-        clearTimeout(timeoutId);
+        try {
+          const webhookRes = await fetch(env.GOOGLE_SHEET_WEBHOOK, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload),
+            signal: controller.signal,
+          });
+          if (!webhookRes.ok) {
+            logError('google_sheets_webhook_http_error', new Error(`HTTP ${webhookRes.status}`), {
+              candidateId: id,
+            });
+          }
+        } finally {
+          clearTimeout(timeoutId);
+        }
       } catch (webhookErr) {
-        console.error('Google Sheets Sync failed:', webhookErr.message);
+        logError('google_sheets_webhook_failed', webhookErr, { candidateId: id });
       }
     }
 
-    return new Response(
-      JSON.stringify({ success: true, message: 'Status seleksi & wawancara berhasil diperbarui' }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: true, message: 'Status seleksi & wawancara berhasil diperbarui' });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memperbarui data pendaftar.', err, {
+      event: 'admin_registrations_patch_error',
+    });
   }
 }
 
-export async function onRequestDelete({ request, env }) {
+export async function onRequestDelete({ request, env, data }) {
   try {
-    const { ids } = await request.json();
-
-    if (!ids || !Array.isArray(ids) || ids.length === 0) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Daftar ID wajib diisi' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
     }
 
-    if (env && env.DB) {
-      const placeholders = ids.map(() => '?').join(',');
-      await env.DB.prepare(`DELETE FROM registrations WHERE id IN (${placeholders})`).bind(...ids).run();
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
     }
 
-    return new Response(
-      JSON.stringify({ success: true, message: `${ids.length} data pendaftar berhasil dihapus` }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
-  } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
-  }
-}
+    const rawIds = body?.ids;
+    if (!Array.isArray(rawIds) || rawIds.length === 0) {
+      return jsonResponse({ success: false, message: 'Daftar ID wajib diisi.' }, 400);
+    }
 
-export async function onRequestPost({ env }) {
-  try {
+    const cleanIds = rawIds.map((val) => Number(val));
+    if (cleanIds.some((n) => !Number.isInteger(n) || n <= 0)) {
+      return jsonResponse({ success: false, message: 'Daftar ID mengandung nilai tidak valid.' }, 400);
+    }
+
     if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
+
+    const placeholders = cleanIds.map(() => '?').join(',');
+    await env.DB.prepare(`DELETE FROM registrations WHERE id IN (${placeholders})`)
+      .bind(...cleanIds)
+      .run();
+
+    return jsonResponse({
+      success: true,
+      message: `${cleanIds.length} data pendaftar berhasil dihapus`,
+    });
+  } catch (err) {
+    return errorResponse(500, 'Gagal menghapus data pendaftar.', err, {
+      event: 'admin_registrations_delete_error',
+    });
+  }
+}
+
+export async function onRequestPost({ request, env, data }) {
+  try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
+    }
+
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
     }
 
     if (!env.GOOGLE_SHEET_WEBHOOK) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Environment variable GOOGLE_SHEET_WEBHOOK belum dipasang' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
+      return jsonResponse(
+        { success: false, message: 'Environment variable GOOGLE_SHEET_WEBHOOK belum dipasang.' },
+        400
       );
     }
 
     const res = await env.DB.prepare(`SELECT * FROM registrations`).all();
     const registrations = res.results || [];
 
-    const qualified = registrations.filter(isQualifiedBukty);
-
-    const scored = qualified.map((r) => ({
-      ...r,
-      ...calculateScores(r),
-    }));
-
+    const qualified = registrations.filter((r) => checkBuktyEligibility(r).isQualified);
+    const scored = qualified.map((r) => ({ ...r, ...calculateBuktyScores(r) }));
     const sorted = scored.sort((a, b) => {
       if (b.score_total !== a.score_total) return b.score_total - a.score_total;
       if (b.score_yatim !== a.score_yatim) return b.score_yatim - a.score_yatim;
@@ -660,27 +679,34 @@ export async function onRequestPost({ env }) {
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 20000);
 
-    const webhookRes = await fetch(env.GOOGLE_SHEET_WEBHOOK, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(sorted),
-      signal: controller.signal,
-    });
-    clearTimeout(timeoutId);
+    let webhookRes;
+    try {
+      webhookRes = await fetch(env.GOOGLE_SHEET_WEBHOOK, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sorted),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(timeoutId);
+    }
+
+    if (!webhookRes.ok) {
+      throw new Error(`Webhook HTTP ${webhookRes.status}`);
+    }
 
     const text = await webhookRes.text();
     if (text.startsWith('Error')) {
       throw new Error(text);
     }
 
-    return new Response(
-      JSON.stringify({ success: true, message: `Sync berhasil: ${scored.length} data pendaftar BUKTY terkirim ke Google Sheets` }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      message: `Sync berhasil: ${scored.length} data pendaftar BUKTY terkirim ke Google Sheets`,
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal melakukan sinkronisasi ke Google Sheets.', err, {
+      event: 'admin_registrations_sync_error',
+    });
   }
 }

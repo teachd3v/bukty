@@ -40,7 +40,7 @@ const PROVINCE_CODE_MAP = {
   'papua barat': '92',
 };
 
-// Curated official PTN / UIN / Politeknik Negeri across all 12 BUKTY provinces (instant fallback)
+// Curated official PTN / UIN / Politeknik Negeri across all 13 BUKTY provinces (instant fallback)
 const FALLBACK_PTN_LIST = [
   // DKI Jakarta
   { name: 'Universitas Indonesia', short_name: 'UI', province_name: 'DKI Jakarta', regency_name: 'Kota Depok / DKI Jakarta' },
@@ -245,15 +245,22 @@ export async function onRequestGet({ request, env }) {
       }
 
       const fetchUpstream = async (searchParams) => {
-        const res = await fetch(`https://use.apiindonesia.id/api/v1/kampus?${searchParams.toString()}`, {
-          headers: {
-            'x-api-key': apiKey,
-            Accept: 'application/json',
-          },
-        });
-        if (!res.ok) return null;
-        const json = await res.json();
-        return Array.isArray(json.data) ? json.data : null;
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 5000);
+        try {
+          const res = await fetch(`https://use.apiindonesia.id/api/v1/kampus?${searchParams.toString()}`, {
+            headers: {
+              'x-api-key': apiKey,
+              Accept: 'application/json',
+            },
+            signal: controller.signal,
+          });
+          if (!res.ok) return null;
+          const json = await res.json();
+          return Array.isArray(json.data) ? json.data : null;
+        } finally {
+          clearTimeout(timeoutId);
+        }
       };
 
       let items = await fetchUpstream(params);
@@ -283,7 +290,7 @@ export async function onRequestGet({ request, env }) {
           { status: 200, headers }
         );
       }
-    } catch (err) {
+    } catch {
       // Fall through cleanly to local official PTN fallback dataset
     }
   }

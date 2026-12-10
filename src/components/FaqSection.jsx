@@ -56,7 +56,10 @@ export default function FaqSection({ schedule }) {
                 className="bg-white border-2 sm:border-[2.5px] border-[#111827] rounded-xl sm:rounded-2xl shadow-[3px_3px_0px_#111827] sm:shadow-[4px_4px_0px_#111827] overflow-hidden transition-all"
               >
                 <button
+                  type="button"
                   onClick={() => setOpenIndex(isOpen ? null : idx)}
+                  aria-expanded={isOpen}
+                  aria-controls={`faq-panel-${idx}`}
                   className="w-full p-3.5 sm:p-5 text-left flex items-center justify-between gap-3 sm:gap-4 font-extrabold text-xs sm:text-base text-[#111827] select-none hover:bg-[#EFF6FF] transition-colors cursor-pointer"
                 >
                   <span className="flex items-center gap-2.5 sm:gap-3">
@@ -73,7 +76,10 @@ export default function FaqSection({ schedule }) {
                 </button>
 
                 {isOpen && (
-                  <div className="px-4 pb-3.5 pt-2.5 sm:px-6 sm:pb-5 sm:pt-3 text-[11px] sm:text-sm text-gray-700 font-semibold leading-relaxed border-t-2 border-dashed border-[#111827]/20 bg-[#FFFDF5]">
+                  <div
+                    id={`faq-panel-${idx}`}
+                    className="px-4 pb-3.5 pt-2.5 sm:px-6 sm:pb-5 sm:pt-3 text-[11px] sm:text-sm text-gray-700 font-semibold leading-relaxed border-t-2 border-dashed border-[#111827]/20 bg-[#FFFDF5]"
+                  >
                     {faq.a}
                   </div>
                 )}

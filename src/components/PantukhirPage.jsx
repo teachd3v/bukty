@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef, useId } from 'react';
 import {
   FileText,
   Download,
@@ -8,22 +8,33 @@ import {
   Search,
   Users,
   X,
-  ChevronLeft,
-  ChevronRight,
   ChevronDown,
   ExternalLink,
+  AlertTriangle,
+  Lock,
 } from 'lucide-react';
-import { buildSiteSchedule, toWibIso } from '../utils/buktyConfig';
+import { buildSiteSchedule, sanitizeExternalUrl, toWibIso } from '../utils/buktyConfig';
+import { announcementApi, pantukhirApi } from '../services/apiClient';
+import { captureException } from '../services/monitoring';
+import PaginationControls from './ui/PaginationControls';
 
 const PAGE_SIZE = 10;
 
 export default function PantukhirPage() {
+  const modalTitleId = useId();
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [config, setConfig] = useState(null);
   const [recipients, setRecipients] = useState([]);
+  const [recipientsLoading, setRecipientsLoading] = useState(false);
+  const [totalRecipients, setTotalRecipients] = useState(0);
+  const [provinceFacets, setProvinceFacets] = useState([]);
+  const [campusFacets, setCampusFacets] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: PAGE_SIZE, total: 0, totalPages: 0 });
   const [timeLeft, setTimeLeft] = useState(null);
-  const [isReleased, setIsReleased] = useState(() => window.location.hash === '#bypasspantukhir');
+  const [isReleased, setIsReleased] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedProvince, setSelectedProvince] = useState('ALL');
   const [selectedCampus, setSelectedCampus] = useState('ALL');
   const [currentPage, setCurrentPage] = useState(1);
@@ -35,6 +46,13 @@ export default function PantukhirPage() {
   const isBypassMode = window.location.hash === '#bypasspantukhir';
 
   useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(searchQuery.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [searchQuery]);
+
+  useEffect(() => {
     const prevTitle = document.title;
     document.title = 'Pengumuman Pantukhir — BUKTY 2027';
     return () => {
@@ -42,32 +60,10 @@ export default function PantukhirPage() {
     };
   }, []);
 
-  useEffect(() => {
-    const loadData = async () => {
-      try {
-        const configRes = await fetch('/api/announcement', { cache: 'no-store' });
-        const configJson = await configRes.json();
-        if (configJson.success && configJson.data) {
-          setConfig(configJson.data);
-          calculateReleaseStatus(configJson.data.pantukhir_publish_time);
-        }
-
-        const recRes = await fetch('/api/pantukhir', { cache: 'no-store' });
-        const recJson = await recRes.json();
-        if (recJson.success && Array.isArray(recJson.data)) {
-          setRecipients(recJson.data);
-        }
-      } catch (err) {
-        console.error('Failed to load Pantukhir data:', err);
-      } finally {
-        setLoading(false);
-      }
-    };
-    loadData();
-  }, []);
-
-  const calculateReleaseStatus = (publishTimeStr) => {
-    if (window.location.hash === '#bypasspantukhir') {
+  const calculateReleaseStatus = useCallback((publishTimeStr, serverConfig) => {
+    const serverReleased = Boolean(serverConfig?.pantukhir_released);
+    const serverPreview = Boolean(serverConfig?.is_admin_preview);
+    if (serverReleased || (window.location.hash === '#bypasspantukhir' && serverPreview)) {
       setIsReleased(true);
       setTimeLeft(null);
       return;
@@ -78,8 +74,7 @@ export default function PantukhirPage() {
     }
     const wibIso = toWibIso(publishTimeStr, '', '00');
     const target = new Date(wibIso).getTime();
-    const now = new Date().getTime();
-    const diff = target - now;
+    const diff = target - Date.now();
 
     if (diff <= 0) {
       setIsReleased(true);
@@ -93,15 +88,65 @@ export default function PantukhirPage() {
         seconds: Math.floor((diff / 1000) % 60),
       });
     }
-  };
+  }, []);
+
+  const loadConfig = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const configJson = await announcementApi.getPublic();
+      if (configJson?.success && configJson.data) {
+        setConfig(configJson.data);
+        calculateReleaseStatus(configJson.data.pantukhir_publish_time, configJson.data);
+      }
+    } catch (err) {
+      captureException(err, { page: 'PantukhirPage', step: 'config' });
+      setLoadError(err?.message || 'Gagal memuat informasi pengumuman Pantukhir.');
+    } finally {
+      setLoading(false);
+    }
+  }, [calculateReleaseStatus]);
 
   useEffect(() => {
-    if (!config || !config.pantukhir_publish_time) return;
+    loadConfig();
+  }, [loadConfig]);
+
+  useEffect(() => {
+    if (!config || !config.pantukhir_publish_time || isReleased) return;
     const interval = setInterval(() => {
-      calculateReleaseStatus(config.pantukhir_publish_time);
+      calculateReleaseStatus(config.pantukhir_publish_time, config);
     }, 1000);
     return () => clearInterval(interval);
-  }, [config]);
+  }, [config, isReleased, calculateReleaseStatus]);
+
+  const loadRecipients = useCallback(async () => {
+    if (!isReleased) return;
+    setRecipientsLoading(true);
+    try {
+      const json = await pantukhirApi.list({
+        page: currentPage,
+        limit: PAGE_SIZE,
+        all: showAll ? 1 : undefined,
+        search: debouncedSearch,
+        province: selectedProvince !== 'ALL' ? selectedProvince : undefined,
+        campus: selectedCampus !== 'ALL' ? selectedCampus : undefined,
+      });
+      setRecipients(Array.isArray(json?.data) ? json.data : []);
+      if (json?.pagination) setPagination(json.pagination);
+      if (typeof json?.totalRecipients === 'number') setTotalRecipients(json.totalRecipients);
+      if (json?.filters?.provinces) setProvinceFacets(json.filters.provinces);
+      if (json?.filters?.campuses) setCampusFacets(json.filters.campuses);
+    } catch (err) {
+      captureException(err, { page: 'PantukhirPage', step: 'recipients' });
+      setLoadError(err?.message || 'Gagal memuat daftar penerima Pantukhir.');
+    } finally {
+      setRecipientsLoading(false);
+    }
+  }, [isReleased, currentPage, showAll, debouncedSearch, selectedProvince, selectedCampus]);
+
+  useEffect(() => {
+    loadRecipients();
+  }, [loadRecipients]);
 
   useEffect(() => {
     if (!previewFile) return;
@@ -112,66 +157,25 @@ export default function PantukhirPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [previewFile]);
 
-  const provinceCounts = useMemo(() => {
-    const counts = new Map();
-    for (const r of recipients) {
-      const prov = (r.provinsi || '').trim();
-      if (!prov) continue;
-      counts.set(prov, (counts.get(prov) || 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
-      .map(([name, count]) => ({ name, count }));
-  }, [recipients]);
-
-  const campusCounts = useMemo(() => {
-    const counts = new Map();
-    for (const r of recipients) {
-      const campus = (r.perguruan_tinggi || '').trim();
-      if (!campus) continue;
-      counts.set(campus, (counts.get(campus) || 0) + 1);
-    }
-    return Array.from(counts.entries())
-      .sort((a, b) => a[0].localeCompare(b[0], 'id'))
-      .map(([name, count]) => ({ name, count }));
-  }, [recipients]);
-
-  const filteredRecipients = useMemo(() => {
-    const query = searchQuery.trim().toLowerCase();
-    return recipients.filter((r) => {
-      if (selectedProvince !== 'ALL' && (r.provinsi || '').trim() !== selectedProvince) {
-        return false;
-      }
-      if (selectedCampus !== 'ALL' && (r.perguruan_tinggi || '').trim() !== selectedCampus) {
-        return false;
-      }
-      if (!query) return true;
-      return (
-        (r.nama || '').toLowerCase().includes(query) ||
-        (r.perguruan_tinggi || '').toLowerCase().includes(query) ||
-        (r.provinsi || '').toLowerCase().includes(query) ||
-        (r.reg_id || '').toLowerCase().includes(query)
-      );
-    });
-  }, [recipients, searchQuery, selectedProvince, selectedCampus]);
-
   useEffect(() => {
     setCurrentPage(1);
-  }, [searchQuery, selectedProvince, selectedCampus]);
+  }, [debouncedSearch, selectedProvince, selectedCampus, showAll]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecipients.length / PAGE_SIZE));
+  const provinceCounts = provinceFacets;
+  const campusCounts = campusFacets;
+  const filteredRecipients = recipients;
+  const totalPages = Math.max(1, pagination.totalPages || 1);
   const safePage = Math.min(currentPage, totalPages);
-  const startIndex = filteredRecipients.length === 0 ? 0 : showAll ? 0 : (safePage - 1) * PAGE_SIZE;
-  const visibleRecipients = showAll
-    ? filteredRecipients
-    : filteredRecipients.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+  const startIndex = recipients.length === 0 ? 0 : showAll ? 0 : (safePage - 1) * PAGE_SIZE;
+  const visibleRecipients = recipients;
 
   const hasActiveFilter = Boolean(
-    searchQuery.trim() || selectedProvince !== 'ALL' || selectedCampus !== 'ALL'
+    debouncedSearch || selectedProvince !== 'ALL' || selectedCampus !== 'ALL'
   );
 
   const handleResetFilters = () => {
     setSearchQuery('');
+    setDebouncedSearch('');
     setSelectedProvince('ALL');
     setSelectedCampus('ALL');
     setCurrentPage(1);
@@ -196,8 +200,34 @@ export default function PantukhirPage() {
     );
   }
 
-  const hasSkFile = Boolean(config && config.pantukhir_file_url && config.pantukhir_file_url !== '#');
-  const hasWaUrl = Boolean(config?.wa_group_pantukhir_url);
+  if (loadError) {
+    return (
+      <div className="min-h-[60vh] flex items-center justify-center bg-[#FFFDF5] text-[#111827] px-4">
+        <div className="max-w-md w-full bg-white border-[3px] border-[#111827] rounded-3xl p-6 shadow-[6px_6px_0px_#111827] text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-red-100 text-red-600 border-2 border-[#111827] flex items-center justify-center mx-auto">
+            <AlertTriangle className="w-6 h-6" />
+          </div>
+          <h2 className="text-base sm:text-lg font-black font-heading">Gagal Memuat Pantukhir</h2>
+          <p className="text-xs font-bold text-gray-600">{loadError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              loadConfig();
+              if (isReleased) loadRecipients();
+            }}
+            className="btn-primary w-full py-2.5 text-xs"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  const safeSkUrl = sanitizeExternalUrl(config?.pantukhir_file_url, { allowRelativeFiles: true });
+  const safeWaUrl = sanitizeExternalUrl(config?.wa_group_pantukhir_url);
+  const hasSkFile = Boolean(safeSkUrl);
+  const hasWaUrl = Boolean(safeWaUrl);
 
   return (
     <div className="min-h-[75vh] bg-[#FFFDF5] py-6 sm:py-10 flex flex-col items-center text-[#111827] px-3 sm:px-4">
@@ -213,16 +243,28 @@ export default function PantukhirPage() {
             <span>Beranda</span>
           </a>
 
-          {isBypassMode && (
+          {isBypassMode && config?.is_admin_preview && (
             <span className="inline-flex items-center px-3 py-1 rounded-full bg-[#FEF9C3] border-2 border-[#111827] text-[11px] font-black text-[#111827] shadow-[2px_2px_0px_#111827]">
               Preview Admin
             </span>
           )}
         </div>
 
+        {isBypassMode && !config?.pantukhir_released && !config?.is_admin_preview && (
+          <div className="bg-[#FEF9C3] border-2 border-[#111827] p-4 rounded-2xl text-center text-xs font-black text-[#111827] shadow-[3px_3px_0px_#111827] flex flex-col sm:flex-row items-center justify-center gap-2.5">
+            <Lock className="w-4 h-4 text-[#1D4ED8] shrink-0" />
+            <span>
+              Untuk membuka pratinjau pengumuman Pantukhir sebelum rilis, silakan login sebagai Admin terlebih dahulu.
+            </span>
+            <a href="/#admin" className="btn-primary py-1.5 px-3 text-xs shrink-0">
+              Login Admin
+            </a>
+          </div>
+        )}
+
         {/* Unified Hero Header */}
         <header className="bg-white border-[2.5px] sm:border-[3px] border-[#111827] px-4 py-5 sm:p-6 rounded-2xl sm:rounded-3xl shadow-[4px_4px_0px_#111827] sm:shadow-[6px_6px_0px_#111827] text-center space-y-2">
-          <p className="text-[11px] font-black uppercase tracking-widest text-gray-500">
+          <p className="text-[11px] font-black uppercase tracking-widest text-gray-600">
             Pantukhir BUKTY 2027 • {schedule.pantukhirDate}
           </p>
           <h1 className="text-xl sm:text-3xl font-black font-heading tracking-wide leading-snug">
@@ -230,7 +272,11 @@ export default function PantukhirPage() {
           </h1>
           {isReleased ? (
             <p className="text-xs sm:text-sm text-gray-600 font-bold leading-relaxed">
-              Selamat kepada <strong className="text-[#15803D]">{recipients.length} mahasiswa terpilih</strong> penerima bantuan UKT periode 2027.
+              Selamat kepada{' '}
+              <strong className="text-[#15803D]">
+                {totalRecipients || pagination.total || recipients.length} mahasiswa terpilih
+              </strong>{' '}
+              penerima bantuan UKT periode 2027.
             </p>
           ) : (
             <p className="text-xs sm:text-sm text-gray-600 font-bold leading-relaxed">
@@ -260,7 +306,7 @@ export default function PantukhirPage() {
                   WIB
                 </p>
               ) : (
-                <p className="text-xs text-gray-500 font-bold">Jadwal rilis: {schedule.pantukhirDate}</p>
+                <p className="text-xs text-gray-600 font-bold">Jadwal rilis: {schedule.pantukhirDate}</p>
               )}
             </div>
 
@@ -279,7 +325,7 @@ export default function PantukhirPage() {
                     <span className="block font-black text-xl sm:text-2xl text-[#111827] font-mono-code leading-none">
                       {String(unit.value).padStart(2, '0')}
                     </span>
-                    <span className="text-[9px] font-black text-gray-500 uppercase mt-1 block">{unit.label}</span>
+                    <span className="text-[9px] font-black text-gray-600 uppercase mt-1 block">{unit.label}</span>
                   </div>
                 ))}
               </div>
@@ -300,7 +346,7 @@ export default function PantukhirPage() {
                         <h2 className="font-black text-xs sm:text-sm text-[#111827] leading-snug">
                           SK Penetapan Penerima (PDF)
                         </h2>
-                        <p className="text-[11px] text-gray-500 font-semibold">Dokumen resmi kelulusan BUKTY 2027</p>
+                        <p className="text-[11px] text-gray-600 font-semibold">Dokumen resmi kelulusan BUKTY 2027</p>
                       </div>
                     </div>
 
@@ -311,7 +357,7 @@ export default function PantukhirPage() {
                         onClick={() =>
                           setPreviewFile({
                             title: 'SK Penetapan Penerima (PDF)',
-                            url: config.pantukhir_file_url,
+                            url: safeSkUrl,
                           })
                         }
                         className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] text-[#111827] text-xs font-black shadow-[3px_3px_0px_#111827] transition-all cursor-pointer w-full"
@@ -322,7 +368,7 @@ export default function PantukhirPage() {
 
                       <a
                         id="pantukhir-download-sk"
-                        href={config.pantukhir_file_url}
+                        href={safeSkUrl}
                         target="_blank"
                         rel="noreferrer"
                         className="inline-flex items-center justify-center gap-1.5 h-10 px-3 rounded-xl border-2 border-[#111827] bg-[#FFD60A] hover:bg-[#EAB308] text-[#111827] text-xs font-black shadow-[3px_3px_0px_#111827] transition-all cursor-pointer w-full"
@@ -352,10 +398,10 @@ export default function PantukhirPage() {
 
                     <a
                       id="pantukhir-join-wa"
-                      href={config.wa_group_pantukhir_url}
+                      href={safeWaUrl}
                       target="_blank"
                       rel="noreferrer"
-                      className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border-2 border-[#111827] bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full"
+                      className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl border-2 border-[#111827] bg-[#15803D] hover:bg-[#14532D] text-white text-xs font-black shadow-[3px_3px_0px_#111827] transition-all w-full"
                     >
                       <Users className="w-3.5 h-3.5" />
                       <span>Gabung Grup WA</span>
@@ -387,21 +433,21 @@ export default function PantukhirPage() {
                   return (
                     <div className="grid grid-cols-2 md:grid-cols-12 gap-2">
                       <div className={`relative col-span-2 ${searchMdSpan}`}>
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none" />
                         <input
                           id="pantukhir-search"
                           type="search"
                           placeholder="Cari nama atau no. reg..."
                           value={searchQuery}
                           onChange={(e) => setSearchQuery(e.target.value)}
-                          className="w-full h-10 pl-9 pr-8 rounded-xl border-2 border-[#111827] bg-white text-xs sm:text-[13px] font-bold text-[#111827] placeholder:text-gray-400 placeholder:font-semibold outline-none focus:border-[#1D4ED8] focus:bg-[#FEFCE8] focus:shadow-[3px_3px_0px_#1D4ED8] transition-all [&::-webkit-search-cancel-button]:hidden"
+                          className="w-full h-10 pl-9 pr-8 rounded-xl border-2 border-[#111827] bg-white text-xs sm:text-[13px] font-bold text-[#111827] placeholder:text-gray-600 placeholder:font-semibold outline-none focus:border-[#1D4ED8] focus:bg-[#FEFCE8] focus:shadow-[3px_3px_0px_#1D4ED8] transition-all [&::-webkit-search-cancel-button]:hidden"
                         />
                         {searchQuery && (
                           <button
                             type="button"
                             onClick={() => setSearchQuery('')}
                             aria-label="Hapus pencarian"
-                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-400 hover:text-[#111827] rounded-md cursor-pointer"
+                            className="absolute right-2 top-1/2 -translate-y-1/2 p-1 text-gray-600 hover:text-[#111827] rounded-md cursor-pointer"
                           >
                             <X className="w-3.5 h-3.5" />
                           </button>
@@ -432,7 +478,7 @@ export default function PantukhirPage() {
                               </option>
                             ))}
                           </select>
-                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none" />
                         </div>
                       )}
 
@@ -460,7 +506,7 @@ export default function PantukhirPage() {
                               </option>
                             ))}
                           </select>
-                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-500 pointer-events-none" />
+                          <ChevronDown className="w-4 h-4 absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-600 pointer-events-none" />
                         </div>
                       )}
                     </div>
@@ -470,9 +516,9 @@ export default function PantukhirPage() {
                 <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold text-gray-600">
                   <div className="flex items-center gap-2">
                     <span>
-                      {filteredRecipients.length === 0
+                      {(pagination.total ?? recipients.length) === 0
                         ? '0 penerima'
-                        : `Menampilkan ${startIndex + 1}–${startIndex + visibleRecipients.length} dari ${filteredRecipients.length} penerima`}
+                        : `Menampilkan ${startIndex + 1}–${startIndex + visibleRecipients.length} dari ${pagination.total ?? recipients.length} penerima`}
                     </span>
                     {hasActiveFilter && (
                       <button
@@ -485,23 +531,27 @@ export default function PantukhirPage() {
                     )}
                   </div>
 
-                  {filteredRecipients.length > PAGE_SIZE && (
+                  {(pagination.total ?? recipients.length) > PAGE_SIZE && (
                     <button
                       id="pantukhir-toggle-all"
                       type="button"
                       onClick={() => setShowAll((prev) => !prev)}
                       className="text-[#1D4ED8] hover:underline font-black cursor-pointer"
                     >
-                      {showAll ? `Per Halaman (${PAGE_SIZE})` : `Lihat Semua (${filteredRecipients.length})`}
+                      {showAll ? `Per Halaman (${PAGE_SIZE})` : `Lihat Semua (${pagination.total ?? recipients.length})`}
                     </button>
                   )}
                 </div>
               </div>
 
-              {/* Empty State */}
-              {filteredRecipients.length === 0 ? (
+              {/* Loading / Empty State */}
+              {recipientsLoading && visibleRecipients.length === 0 ? (
+                <div className="py-10 px-4 text-center text-xs sm:text-sm text-gray-600 font-bold">
+                  Memuat daftar penerima Pantukhir...
+                </div>
+              ) : filteredRecipients.length === 0 ? (
                 <div className="py-10 px-4 text-center space-y-2.5">
-                  <p className="text-xs sm:text-sm text-gray-500 font-bold">
+                  <p className="text-xs sm:text-sm text-gray-600 font-bold">
                     Tidak ditemukan penerima untuk pencarian ini.
                   </p>
                   {hasActiveFilter && (
@@ -520,7 +570,7 @@ export default function PantukhirPage() {
                   <ul className="md:hidden divide-y divide-[#111827]/15 bg-white">
                     {visibleRecipients.map((item, index) => (
                       <li key={item.reg_id} className="px-3.5 py-3 flex items-start gap-2.5">
-                        <span className="w-6 pt-0.5 text-[11px] font-black font-mono-code text-gray-400 text-right shrink-0">
+                        <span className="w-6 pt-0.5 text-[11px] font-black font-mono-code text-gray-600 text-right shrink-0">
                           {String(startIndex + index + 1).padStart(2, '0')}
                         </span>
                         <div className="min-w-0 flex-1">
@@ -535,7 +585,7 @@ export default function PantukhirPage() {
                             {item.provinsi && (
                               <>
                                 <span className="text-gray-300">•</span>
-                                <span className="font-semibold text-gray-500">{item.provinsi}</span>
+                                <span className="font-semibold text-gray-600">{item.provinsi}</span>
                               </>
                             )}
                           </div>
@@ -559,7 +609,7 @@ export default function PantukhirPage() {
                       <tbody className="divide-y divide-[#111827]/15 bg-white">
                         {visibleRecipients.map((item, index) => (
                           <tr key={item.reg_id} className="hover:bg-[#EFF6FF]/60 font-semibold text-gray-700 transition-colors">
-                            <td className="py-2.5 px-4 text-center border-r border-[#111827]/10 font-mono-code text-gray-400">
+                            <td className="py-2.5 px-4 text-center border-r border-[#111827]/10 font-mono-code text-gray-600">
                               {startIndex + index + 1}
                             </td>
                             <td className="py-2.5 px-4 border-r border-[#111827]/10 text-[#111827] font-black uppercase">
@@ -579,51 +629,12 @@ export default function PantukhirPage() {
               )}
 
               {/* Pagination Controls */}
-              {!showAll && totalPages > 1 && (
-                <div className="bg-[#FFFDF5] px-3 sm:px-4 py-2.5 border-t-2 border-[#111827] flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(safePage - 1)}
-                    disabled={safePage <= 1}
-                    aria-label="Halaman sebelumnya"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-black cursor-pointer transition-colors"
-                  >
-                    <ChevronLeft className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Sebelumnya</span>
-                  </button>
-
-                  <div className="flex items-center gap-1 flex-wrap justify-center">
-                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pageNum) => {
-                      const isActive = pageNum === safePage;
-                      return (
-                        <button
-                          key={pageNum}
-                          type="button"
-                          onClick={() => handlePageChange(pageNum)}
-                          aria-current={isActive ? 'page' : undefined}
-                          className={`min-w-[34px] h-[34px] px-2 rounded-lg border-2 font-black text-xs cursor-pointer transition-all ${
-                            isActive
-                              ? 'bg-[#1D4ED8] text-white border-[#111827] shadow-[2px_2px_0px_#111827]'
-                              : 'bg-white text-[#111827] border-[#111827]/30 hover:border-[#111827] hover:bg-[#EFF6FF]'
-                          }`}
-                        >
-                          {pageNum}
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={() => handlePageChange(safePage + 1)}
-                    disabled={safePage >= totalPages}
-                    aria-label="Halaman berikutnya"
-                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border-2 border-[#111827] bg-white hover:bg-[#EFF6FF] disabled:opacity-40 disabled:cursor-not-allowed text-xs font-black cursor-pointer transition-colors"
-                  >
-                    <span className="hidden sm:inline">Berikutnya</span>
-                    <ChevronRight className="w-3.5 h-3.5" />
-                  </button>
-                </div>
+              {!showAll && (
+                <PaginationControls
+                  currentPage={safePage}
+                  totalPages={totalPages}
+                  onPageChange={handlePageChange}
+                />
               )}
             </section>
           </div>
@@ -633,6 +644,9 @@ export default function PantukhirPage() {
       {/* Mobile-Friendly PDF Preview Modal */}
       {previewFile && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={modalTitleId}
           className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4"
           onClick={() => setPreviewFile(null)}
         >
@@ -641,13 +655,15 @@ export default function PantukhirPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <div className="bg-[#EFF6FF] px-3 sm:px-4 py-3 border-b-2 border-[#111827] flex items-center justify-between gap-2 shrink-0">
-              <h3 className="font-extrabold text-xs sm:text-sm text-[#111827] truncate">{previewFile.title}</h3>
+              <h3 id={modalTitleId} className="font-extrabold text-xs sm:text-sm text-[#111827] truncate">
+                {previewFile.title}
+              </h3>
               <div className="flex items-center gap-2 shrink-0">
                 <a
-                  href={previewFile.url}
+                  href={sanitizeExternalUrl(previewFile.url, { allowRelativeFiles: true }) || '#'}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 px-2.5 py-1.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[11px] font-black shadow-[2px_2px_0px_#111827] hover:bg-[#EAB308] transition-colors"
+                  className="inline-flex items-center gap-1 min-h-[40px] px-3 py-1.5 bg-[#FFD60A] border-2 border-[#111827] rounded-lg text-[11px] font-black shadow-[2px_2px_0px_#111827] hover:bg-[#EAB308] transition-colors"
                 >
                   <ExternalLink className="w-3.5 h-3.5" />
                   <span>Buka PDF</span>
@@ -656,15 +672,15 @@ export default function PantukhirPage() {
                   type="button"
                   onClick={() => setPreviewFile(null)}
                   aria-label="Tutup pratinjau"
-                  className="p-1.5 bg-white border-2 border-[#111827] rounded-lg hover:bg-[#FFD60A] transition-colors cursor-pointer"
+                  className="min-w-[44px] min-h-[44px] p-2 bg-white border-2 border-[#111827] rounded-xl hover:bg-[#FFD60A] transition-colors cursor-pointer flex items-center justify-center shrink-0"
                 >
-                  <X className="w-4 h-4" />
+                  <X className="w-5 h-5" />
                 </button>
               </div>
             </div>
             <div className="flex-grow bg-gray-100 p-2 sm:p-4">
               <iframe
-                src={previewFile.url}
+                src={sanitizeExternalUrl(previewFile.url, { allowRelativeFiles: true }) || 'about:blank'}
                 className="w-full h-full border-none rounded-xl sm:rounded-2xl bg-white"
                 title={previewFile.title}
               />

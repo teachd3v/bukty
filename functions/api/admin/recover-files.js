@@ -1,5 +1,7 @@
-// Cloudflare Pages Function: GET / POST /api/admin/recover-files
+// Cloudflare Pages Function: GET / POST /api/admin/recover-files (Admin Only)
 // Scans R2 bucket (env.FILES) for orphaned uploaded files and relinks missing fileUrl entries in D1 (registrations.uploaded_files_json)
+import { getSessionFromRequest } from '../../lib/auth.js';
+import { errorResponse, jsonResponse } from '../../lib/http.js';
 
 const ID_MONTHS = {
   januari: 0,
@@ -18,7 +20,10 @@ const ID_MONTHS = {
 
 function parseIndonesianSubmittedAt(str) {
   if (!str || typeof str !== 'string') return null;
-  // Format: "Minggu, 22 November 2026 pukul 00.45" or "22/11/2026, 00.45"
+  const isoMs = Date.parse(str);
+  if (/^\d{4}-\d{2}-\d{2}T/.test(str) && Number.isFinite(isoMs)) {
+    return isoMs;
+  }
   const m = str.match(/(\d{1,2})\s+([A-Za-z]+)\s+(\d{4})(?:.*?(\d{1,2})[.:](\d{2}))?/);
   if (m) {
     const day = parseInt(m[1], 10);
@@ -28,7 +33,6 @@ function parseIndonesianSubmittedAt(str) {
     const minute = m[5] ? parseInt(m[5], 10) : 0;
     const month = ID_MONTHS[monthName];
     if (month !== undefined) {
-      // WIB is UTC+7
       return Date.UTC(year, month, day, hour - 7, minute, 0);
     }
   }
@@ -40,7 +44,7 @@ function sanitizeFileName(name) {
 }
 
 function extractTimestampPrefix(key) {
-  const m = /^(\d{12,14})_(.+)$/.exec(key || '');
+  const m = /^(?:doc_|ann_)?(\d{12,14})(?:_[a-f0-9]+)?_(.+)$/i.exec(key || '');
   if (!m) return null;
   return {
     ts: parseInt(m[1], 10),
@@ -59,7 +63,6 @@ async function runRecovery(env, applyChanges = false) {
     throw new Error('Binding D1 (DB) atau R2 (FILES) belum terhubung');
   }
 
-  // 1. List all objects in R2 bucket
   const allObjects = [];
   let cursor = undefined;
   do {
@@ -73,7 +76,7 @@ async function runRecovery(env, applyChanges = false) {
           sizeMbStr: (obj.size / 1024 / 1024).toFixed(2) + ' MB',
           sizeMb: obj.size / 1024 / 1024,
           uploaded: obj.uploaded,
-          ts: parsedKey ? parsedKey.ts : (obj.uploaded ? new Date(obj.uploaded).getTime() : null),
+          ts: parsedKey ? parsedKey.ts : obj.uploaded ? new Date(obj.uploaded).getTime() : null,
           suffix: parsedKey ? parsedKey.suffix : obj.key,
         });
       }
@@ -81,7 +84,6 @@ async function runRecovery(env, applyChanges = false) {
     cursor = listed && listed.truncated ? listed.cursor : undefined;
   } while (cursor);
 
-  // 2. Fetch all registrations and announcements from D1
   const regRes = await env.DB.prepare(
     `SELECT id, reg_id, nama, submitted_at, uploaded_files_json FROM registrations ORDER BY id ASC`
   ).all();
@@ -89,7 +91,6 @@ async function runRecovery(env, applyChanges = false) {
 
   const usedKeys = new Set();
 
-  // Check announcements table for used R2 keys
   try {
     const ann = await env.DB.prepare(`SELECT * FROM announcements WHERE id = 1`).first();
     if (ann) {
@@ -100,16 +101,19 @@ async function runRecovery(env, applyChanges = false) {
         }
       });
     }
-  } catch (e) {}
+  } catch {
+    // Announcements table might be empty
+  }
 
-  // Collect all already-linked R2 keys across all registrations
   const parsedRegs = registrations.map((r) => {
     let files = {};
     try {
       if (r.uploaded_files_json) {
         files = JSON.parse(r.uploaded_files_json);
       }
-    } catch (e) {}
+    } catch {
+      files = {};
+    }
 
     const knownTimestamps = [];
     Object.keys(files).forEach((k) => {
@@ -136,7 +140,6 @@ async function runRecovery(env, applyChanges = false) {
     };
   });
 
-  // Index orphan R2 objects by lowercase sanitized suffix
   const orphanObjects = allObjects.filter((obj) => !usedKeys.has(obj.key));
   const orphansBySuffix = new Map();
   for (const obj of orphanObjects) {
@@ -151,12 +154,10 @@ async function runRecovery(env, applyChanges = false) {
   const stillMissingDetails = [];
   const updatedRegs = [];
 
-  // 3. Try to match missing document slots against orphan R2 objects
   for (const reg of parsedRegs) {
     const docKeys = Object.keys(reg.files);
     let regModified = false;
 
-    // Reference timestamp for this registration
     const refTimestamps = [...reg.knownTimestamps];
     if (reg.parsedSubmitTs) refTimestamps.push(reg.parsedSubmitTs);
     const minRefTs = refTimestamps.length > 0 ? Math.min(...refTimestamps) : null;
@@ -169,11 +170,12 @@ async function runRecovery(env, applyChanges = false) {
       if (existingUrl && existingUrl !== '#') continue;
 
       const expectedSuffix = sanitizeFileName(f.name || '').toLowerCase();
-      const candidates = (orphansBySuffix.get(expectedSuffix) || []).filter((obj) => !usedKeys.has(obj.key));
+      const candidates = (orphansBySuffix.get(expectedSuffix) || []).filter(
+        (obj) => !usedKeys.has(obj.key)
+      );
 
       const targetMb = parseMbString(f.size);
 
-      // Filter candidates by size (exact formatted MB string or within 0.02 MB) and reasonable time window
       const viable = candidates.filter((obj) => {
         if (targetMb !== null) {
           const diffMb = Math.abs(obj.sizeMb - targetMb);
@@ -182,7 +184,6 @@ async function runRecovery(env, applyChanges = false) {
           }
         }
         if (obj.ts && maxRefTs) {
-          // Allow up to 48 hours before minRefTs and up to 6 hours after maxRefTs (accounts for WITA/WIT/device clock skew)
           const fortyEightHours = 48 * 60 * 60 * 1000;
           const sixHours = 6 * 60 * 60 * 1000;
           if (obj.ts < minRefTs - fortyEightHours || obj.ts > maxRefTs + sixHours) {
@@ -193,7 +194,6 @@ async function runRecovery(env, applyChanges = false) {
       });
 
       if (viable.length > 0) {
-        // Pick candidate closest to known timestamps of this registration
         viable.sort((a, b) => {
           if (!a.ts || !b.ts || refTimestamps.length === 0) return 0;
           const distA = Math.min(...refTimestamps.map((t) => Math.abs(a.ts - t)));
@@ -244,12 +244,16 @@ async function runRecovery(env, applyChanges = false) {
     }
   }
 
-  // 4. Persist recovered links to D1 if applyChanges = true
+  // Batch updates in chunks of 40 for D1 efficiency (eliminates N+1 sequential updates)
   if (applyChanges && updatedRegs.length > 0) {
-    for (const u of updatedRegs) {
-      await env.DB.prepare(`UPDATE registrations SET uploaded_files_json = ? WHERE id = ?`)
-        .bind(u.uploaded_files_json, u.id)
-        .run();
+    const statements = updatedRegs.map((u) =>
+      env.DB.prepare(`UPDATE registrations SET uploaded_files_json = ? WHERE id = ?`).bind(
+        u.uploaded_files_json,
+        u.id
+      )
+    );
+    for (let i = 0; i < statements.length; i += 40) {
+      await env.DB.batch(statements.slice(i, i + 40));
     }
   }
 
@@ -272,32 +276,40 @@ async function runRecovery(env, applyChanges = false) {
   };
 }
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env, data }) {
   try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
+    }
+
     const result = await runRecovery(env, false);
-    return new Response(JSON.stringify(result), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(result);
   } catch (err) {
-    return new Response(JSON.stringify({ success: false, message: err.message }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
+    return errorResponse(500, 'Gagal memindai berkas R2.', err, {
+      event: 'admin_recover_files_get_error',
     });
   }
 }
 
-export async function onRequestPost({ env }) {
+export async function onRequestPost({ request, env, data }) {
   try {
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
+    }
+
     const result = await runRecovery(env, true);
-    return new Response(JSON.stringify(result), {
-      status: 200,
-      headers: { 'Content-Type': 'application/json' },
-    });
+    return jsonResponse(result);
   } catch (err) {
-    return new Response(JSON.stringify({ success: false, message: err.message }), {
-      status: 500,
-      headers: { 'Content-Type': 'application/json' },
+    return errorResponse(500, 'Gagal memulihkan berkas R2.', err, {
+      event: 'admin_recover_files_post_error',
     });
   }
 }

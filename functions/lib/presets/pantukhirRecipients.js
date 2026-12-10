@@ -1,20 +1,4 @@
-// Daftar Resmi 42 Penerima Program Bantuan UKT Yatim (BUKTY) 2026/2027 - SK Pantukhir
-
-export function normalizePantukhirText(val) {
-  return String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9\s]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
-
-export function compactPantukhirText(val) {
-  return String(val || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, '')
-    .trim();
-}
-
+// Server-Only Preset: Daftar Resmi 42 Penerima Program Bantuan UKT Yatim (BUKTY) 2026/2027 - SK Pantukhir
 export const PANTUKHIR_RECIPIENTS_PRESET = [
   { no: 1, nama: 'Rahmad Gustaf Kurniawan Lubis', perguruan_tinggi: 'Universitas Islam Negeri Sumatera Utara/UINSU' },
   { no: 2, nama: 'M Fati Alam Lubis', perguruan_tinggi: 'Universitas Malikussaleh' },

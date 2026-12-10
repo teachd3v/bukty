@@ -7,6 +7,9 @@ import TimelineSection from './components/TimelineSection';
 import FaqSection from './components/FaqSection';
 import Footer from './components/Footer';
 import CtaSection from './components/CtaSection';
+import OfflineBanner from './components/ui/OfflineBanner';
+import { useToast } from './components/ui/ToastProvider';
+import { announcementApi } from './services/apiClient';
 import { Sparkles } from 'lucide-react';
 import { buildSiteSchedule } from './utils/buktyConfig';
 
@@ -27,6 +30,7 @@ function RouteLoader() {
 }
 
 export default function App() {
+  const toast = useToast();
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isAdminRoute, setIsAdminRoute] = useState(false);
   const [isPengumumanRoute, setIsPengumumanRoute] = useState(false);
@@ -35,14 +39,11 @@ export default function App() {
 
   const fetchSiteSchedule = async () => {
     try {
-      const res = await fetch('/api/announcement');
-      if (res.ok) {
-        const json = await res.json();
-        if (json.success && json.data) {
-          setSiteSchedule(buildSiteSchedule(json.data));
-        }
+      const json = await announcementApi.getPublic();
+      if (json?.success && json.data) {
+        setSiteSchedule(buildSiteSchedule(json.data));
       }
-    } catch (e) {
+    } catch {
       // Fallback safely to default schedule in buktyConfig
     }
   };
@@ -65,7 +66,7 @@ export default function App() {
 
   const handleOpenForm = () => {
     if (new Date().getTime() >= targetDate) {
-      alert(`Pendaftaran program BUKTY (Bantuan UKT Yatim) telah resmi ditutup pada ${siteSchedule.deadlineLabel}.`);
+      toast.info(`Pendaftaran program BUKTY (Bantuan UKT Yatim) telah resmi ditutup pada ${siteSchedule.deadlineLabel}.`);
       return;
     }
     setIsFormOpen(true);
@@ -114,25 +115,29 @@ export default function App() {
 
   if (isAdminRoute) {
     return (
-      <Suspense fallback={<RouteLoader />}>
-        <AdminDashboard
-          onLeaveAdmin={() => {
-            setIsAdminRoute(false);
-            fetchSiteSchedule();
-            if (window.location.pathname !== '/') {
-              window.history.replaceState(null, '', '/');
-            } else {
-              window.location.hash = '';
-            }
-          }}
-        />
-      </Suspense>
+      <>
+        <OfflineBanner />
+        <Suspense fallback={<RouteLoader />}>
+          <AdminDashboard
+            onLeaveAdmin={() => {
+              setIsAdminRoute(false);
+              fetchSiteSchedule();
+              if (window.location.pathname !== '/') {
+                window.history.replaceState(null, '', '/');
+              } else {
+                window.location.hash = '';
+              }
+            }}
+          />
+        </Suspense>
+      </>
     );
   }
 
   if (isPengumumanRoute) {
     return (
       <div className="min-h-screen flex flex-col relative selection:bg-[#FFD60A] selection:text-[#111827] bg-[#FFFDF5]">
+        <OfflineBanner />
         <Navbar showAnnouncementMenus={siteSchedule.showAnnouncementMenus} />
         <main className="flex-grow">
           <Suspense fallback={<RouteLoader />}>
@@ -152,6 +157,7 @@ export default function App() {
   if (isPantukhirRoute) {
     return (
       <div className="min-h-screen flex flex-col relative selection:bg-[#FFD60A] selection:text-[#111827] bg-[#FFFDF5]">
+        <OfflineBanner />
         <Navbar showAnnouncementMenus={siteSchedule.showAnnouncementMenus} />
         <main className="flex-grow">
           <Suspense fallback={<RouteLoader />}>
@@ -174,6 +180,7 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex flex-col relative selection:bg-[#FFD60A] selection:text-[#111827] bg-[#FFFDF5]">
+      <OfflineBanner />
       {/* Top Banner Marquee: Royal Cobalt Blue + Sunburst Yellow */}
       <div className="bg-[#1D4ED8] text-white py-2 border-b-[2.5px] border-[#111827] overflow-hidden whitespace-nowrap select-none flex items-center">
         <div className="animate-marquee font-black text-xs uppercase tracking-wide flex items-center gap-6">
@@ -192,9 +199,9 @@ export default function App() {
       <Navbar showAnnouncementMenus={siteSchedule.showAnnouncementMenus} />
 
       <main className="flex-grow">
-        <HeroSection onOpenForm={handleOpenForm} isClosed={isClosed} schedule={siteSchedule} />
+        <HeroSection isClosed={isClosed} schedule={siteSchedule} />
         <ProgramOverviewSection />
-        <RequirementsSection onOpenForm={handleOpenForm} isClosed={isClosed} />
+        <RequirementsSection />
         <TimelineSection schedule={siteSchedule} />
         <FaqSection schedule={siteSchedule} />
         <CtaSection onOpenForm={handleOpenForm} isClosed={isClosed} schedule={siteSchedule} />

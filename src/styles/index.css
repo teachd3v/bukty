@@ -31,7 +31,7 @@
 
   /* Typography */
   --font-heading: 'Outfit', 'Plus Jakarta Sans', sans-serif;
-  --font-display: 'Syne', 'Outfit', sans-serif;
+  --font-display: 'Outfit', 'Plus Jakarta Sans', sans-serif;
   --font-body: 'Plus Jakarta Sans', sans-serif;
   --font-mono: 'JetBrains Mono', monospace;
 
@@ -290,4 +290,20 @@
 
 .animate-marquee:hover {
   animation-play-state: paused;
+}
+
+/* Explicit WCAG 2.1 AA keyboard focus indicators */
+a:focus-visible,
+button:focus-visible,
+[role="button"]:focus-visible,
+[role="checkbox"]:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+.btn-primary:focus-visible,
+.btn-yellow:focus-visible,
+.btn-secondary:focus-visible,
+.form-checkbox:focus-visible {
+  outline: 3px solid #1D4ED8;
+  outline-offset: 2px;
 }

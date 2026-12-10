@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Banknote, GraduationCap, MapPin, Clock, Trophy, Megaphone, ArrowRight } from 'lucide-react';
 import { REGISTRATION_DEADLINE_ISO, SHOW_ANNOUNCEMENT_MENUS } from '../utils/buktyConfig';
 
-export default function HeroSection({ onOpenForm, isClosed, schedule }) {
+export default function HeroSection({ isClosed, schedule }) {
   const deadlineIso = schedule?.deadlineIso || REGISTRATION_DEADLINE_ISO;
   const adminPublishIso = schedule?.adminPublishIso || '';
   const pantukhirPublishIso = schedule?.pantukhirPublishIso || '';
@@ -92,15 +92,18 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
               </div>
 
               {/* Custom Neo-Brutalist Education Artwork */}
-              <img
-                src="/bukty-hero.jpg"
-                alt="Ilustrasi Program Bantuan UKT Yatim BUKTY"
-                width="900"
-                height="900"
-                fetchPriority="high"
-                decoding="async"
-                className="w-full aspect-square object-cover rounded-xl sm:rounded-2xl border-2 border-[#111827]"
-              />
+              <picture>
+                <source srcSet="/bukty-hero.webp" type="image/webp" />
+                <img
+                  src="/bukty-hero.jpg"
+                  alt="Ilustrasi Program Bantuan UKT Yatim BUKTY"
+                  width="740"
+                  height="740"
+                  fetchPriority="high"
+                  decoding="async"
+                  className="w-full aspect-square object-cover rounded-xl sm:rounded-2xl border-2 border-[#111827]"
+                />
+              </picture>
 
               {/* Floating Info Badge */}
               <div className="absolute bottom-3 left-3 right-3 sm:bottom-5 sm:left-5 sm:right-5 bg-[#FFFDF5]/95 backdrop-blur-sm border-2 border-[#111827] p-1.5 sm:p-2.5 rounded-xl sm:rounded-2xl shadow-[2px_2px_0px_#111827] sm:shadow-[3px_3px_0px_#111827] flex items-center gap-2 sm:gap-2.5">
@@ -148,7 +151,7 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
                   <Banknote className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-500 leading-tight">Maks. Bantuan</div>
+                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-600 leading-tight">Maks. Bantuan</div>
                   <div className="font-black text-[11px] sm:text-xs text-[#111827] leading-tight mt-0.5">Rp 3 Jt/Smt</div>
                 </div>
               </div>
@@ -158,7 +161,7 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
                   <GraduationCap className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-500 leading-tight">Mahasiswa Aktif</div>
+                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-600 leading-tight">Mahasiswa Aktif</div>
                   <div className="font-black text-[11px] sm:text-xs text-[#111827] leading-tight mt-0.5">D4 & S1 PTN*</div>
                 </div>
               </div>
@@ -168,7 +171,7 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
                   <MapPin className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-500 leading-tight">Cakupan</div>
+                  <div className="text-[9px] sm:text-[10px] font-bold text-gray-600 leading-tight">Cakupan</div>
                   <div className="font-black text-[11px] sm:text-xs text-[#111827] leading-tight mt-0.5">13 Provinsi</div>
                 </div>
               </div>
@@ -215,7 +218,7 @@ export default function HeroSection({ onOpenForm, isClosed, schedule }) {
                       <span className="block font-black text-sm sm:text-base text-[#111827] font-mono-code leading-none">
                         {String(unit.value).padStart(2, '0')}
                       </span>
-                      <span className="text-[8px] font-extrabold text-gray-500 uppercase">{unit.label}</span>
+                      <span className="text-[8px] font-extrabold text-gray-600 uppercase">{unit.label}</span>
                     </div>
                   ))}
                 </div>

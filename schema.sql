@@ -97,11 +97,27 @@ CREATE TABLE IF NOT EXISTS announcements (
   updated_at TEXT
 );
 
-CREATE INDEX IF NOT EXISTS idx_registrations_reg_id ON registrations(reg_id);
+-- Forward-compatible normalized 3NF table for announcement documents
+CREATE TABLE IF NOT EXISTS announcement_files (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  announcement_id INTEGER NOT NULL DEFAULT 1,
+  slot_key TEXT UNIQUE NOT NULL,
+  file_name TEXT NOT NULL,
+  file_url TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  FOREIGN KEY (announcement_id) REFERENCES announcements(id) ON DELETE CASCADE
+);
+
+-- Note: reg_id already has a UNIQUE index via `reg_id TEXT UNIQUE NOT NULL`
+CREATE INDEX IF NOT EXISTS idx_registrations_nik ON registrations(nik);
+CREATE INDEX IF NOT EXISTS idx_registrations_nim ON registrations(nim);
+CREATE INDEX IF NOT EXISTS idx_registrations_email ON registrations(email);
 CREATE INDEX IF NOT EXISTS idx_registrations_status ON registrations(status_seleksi);
+CREATE INDEX IF NOT EXISTS idx_registrations_status_id ON registrations(status_seleksi, id DESC);
 CREATE INDEX IF NOT EXISTS idx_registrations_kampus ON registrations(perguruan_tinggi);
 CREATE INDEX IF NOT EXISTS idx_registrations_provinsi ON registrations(provinsi);
 CREATE INDEX IF NOT EXISTS idx_registrations_yatim ON registrations(status_yatim);
 CREATE INDEX IF NOT EXISTS idx_registrations_panelist_1 ON registrations(panelist_1);
 CREATE INDEX IF NOT EXISTS idx_registrations_panelist_2 ON registrations(panelist_2);
 CREATE INDEX IF NOT EXISTS idx_registrations_interview_date ON registrations(interview_date);
+CREATE INDEX IF NOT EXISTS idx_announcement_files_ann_id ON announcement_files(announcement_id);

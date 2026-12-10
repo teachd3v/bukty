@@ -1,141 +1,184 @@
-// Cloudflare Pages Function: POST /api/admin/login (Admin Utama + 11 Akun Panelis)
-
-async function ensurePanelistsSeeded(db) {
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS panelists (
-      id INTEGER PRIMARY KEY AUTOINCREMENT,
-      username TEXT UNIQUE NOT NULL,
-      display_name TEXT NOT NULL,
-      password TEXT NOT NULL,
-      is_active INTEGER DEFAULT 1,
-      updated_at TEXT
-    )
-  `).run();
-
-  const existing = await db.prepare(`SELECT COUNT(*) AS cnt FROM panelists`).first();
-  if (!existing || Number(existing.cnt) === 0) {
-    const now = new Date().toISOString();
-    const stmts = [];
-    for (let i = 1; i <= 11; i++) {
-      stmts.push(
-        db
-          .prepare(
-            `INSERT OR IGNORE INTO panelists (username, display_name, password, is_active, updated_at) VALUES (?, ?, ?, 1, ?)`
-          )
-          .bind(`panelis${i}`, `Panelis ${i}`, `buktypanelis${i}`, now)
-      );
-    }
-    await db.batch(stmts);
-  }
-}
+// Cloudflare Pages Function: POST /api/admin/login (Admin Utama + Panelis dengan Cookie HttpOnly & PBKDF2)
+import {
+  buildSessionCookie,
+  checkLoginRateLimit,
+  clearLoginFailures,
+  getClientIp,
+  hashPassword,
+  recordLoginFailure,
+  signSession,
+  timingSafeEqual,
+  verifyPassword,
+} from '../../lib/auth.js';
+import { errorResponse, jsonResponse, logInfo } from '../../lib/http.js';
 
 export async function onRequestPost({ request, env }) {
   try {
-    const body = await request.json();
-    const accountType = (body.accountType || 'admin').toLowerCase();
-    const username = (body.username || '').trim().toLowerCase();
-    const password = String(body.password || '');
+    if (!env || typeof env.ADMIN_PASSWORD !== 'string' || !env.ADMIN_PASSWORD.trim()) {
+      return jsonResponse(
+        {
+          success: false,
+          message: 'Autentikasi belum dikonfigurasi pada server (ADMIN_PASSWORD belum disetel).',
+        },
+        503,
+        { 'Cache-Control': 'no-store' }
+      );
+    }
 
-    // Mode 1: Panelist Login (panelis1 .. panelis11)
-    if (accountType === 'panelist' || (username && username.startsWith('panelis'))) {
+    const ip = getClientIp(request);
+    const rateCheck = checkLoginRateLimit(ip);
+    if (!rateCheck.allowed) {
+      return jsonResponse(
+        {
+          success: false,
+          message: `Terlalu banyak percobaan login gagal. Coba kembali dalam ${Math.ceil(
+            rateCheck.retryAfterSec / 60
+          )} menit.`,
+        },
+        429,
+        {
+          'Cache-Control': 'no-store',
+          'Retry-After': String(rateCheck.retryAfterSec),
+        }
+      );
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Format permintaan login tidak valid.' }, 400, {
+        'Cache-Control': 'no-store',
+      });
+    }
+
+    const accountType = String(body?.accountType || 'admin').trim().toLowerCase();
+    const username = String(body?.username || '').trim().toLowerCase();
+    const password = String(body?.password || '');
+
+    if (!password) {
+      return jsonResponse({ success: false, message: 'Kata sandi wajib diisi.' }, 400, {
+        'Cache-Control': 'no-store',
+      });
+    }
+
+    // Mode 1: Panelist Login
+    if (accountType === 'panelist' || (username && username !== 'admin')) {
       if (!username) {
-        return new Response(
-          JSON.stringify({ success: false, message: 'Pilih akun panelis terlebih dahulu' }),
-          { status: 400, headers: { 'Content-Type': 'application/json' } }
+        return jsonResponse({ success: false, message: 'Pilih akun panelis terlebih dahulu.' }, 400, {
+          'Cache-Control': 'no-store',
+        });
+      }
+
+      if (!env.DB) {
+        return jsonResponse(
+          { success: false, message: 'Database D1 belum terhubung pada server.' },
+          503,
+          { 'Cache-Control': 'no-store' }
         );
       }
 
-      if (env && env.DB) {
-        await ensurePanelistsSeeded(env.DB);
-        const panelist = await env.DB.prepare(
-          `SELECT username, display_name, password, is_active FROM panelists WHERE username = ?`
-        )
-          .bind(username)
-          .first();
+      const panelist = await env.DB.prepare(
+        `SELECT username, display_name, password, is_active FROM panelists WHERE username = ?`
+      )
+        .bind(username)
+        .first();
 
-        if (!panelist) {
-          return new Response(
-            JSON.stringify({ success: false, message: 'Akun panelis tidak ditemukan' }),
-            { status: 401, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
+      if (!panelist) {
+        recordLoginFailure(ip);
+        return jsonResponse({ success: false, message: 'Akun atau kata sandi panelis salah.' }, 401, {
+          'Cache-Control': 'no-store',
+        });
+      }
 
-        if (!Number(panelist.is_active)) {
-          return new Response(
-            JSON.stringify({ success: false, message: 'Akun panelis ini sedang dinonaktifkan oleh Admin' }),
-            { status: 403, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        if (password === panelist.password) {
-          const token = `token_bukty_panelist_${panelist.username}_${Date.now()}`;
-          return new Response(
-            JSON.stringify({
-              success: true,
-              token,
-              role: 'panelist',
-              username: panelist.username,
-              displayName: panelist.display_name,
-              message: `Login berhasil sebagai ${panelist.display_name}`,
-            }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } }
-          );
-        }
-
-        return new Response(
-          JSON.stringify({ success: false, message: 'Kata sandi panelis salah' }),
-          { status: 401, headers: { 'Content-Type': 'application/json' } }
+      if (!Number(panelist.is_active)) {
+        return jsonResponse(
+          { success: false, message: 'Akun panelis ini sedang dinonaktifkan oleh Admin.' },
+          403,
+          { 'Cache-Control': 'no-store' }
         );
       }
 
-      // Fallback when D1 is unavailable (local dev without wrangler)
-      const num = username.replace('panelis', '');
-      if (password === `buktypanelis${num}`) {
-        return new Response(
-          JSON.stringify({
-            success: true,
-            token: `token_bukty_panelist_${username}_${Date.now()}`,
-            role: 'panelist',
-            username,
-            displayName: `Panelis ${num}`,
-            message: `Login berhasil sebagai Panelis ${num}`,
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } }
-        );
+      const { valid, needsRehash } = await verifyPassword(password, String(panelist.password || ''));
+      if (!valid) {
+        recordLoginFailure(ip);
+        return jsonResponse({ success: false, message: 'Kata sandi panelis salah.' }, 401, {
+          'Cache-Control': 'no-store',
+        });
       }
 
-      return new Response(
-        JSON.stringify({ success: false, message: 'Kata sandi panelis salah' }),
-        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      if (needsRehash) {
+        const hashed = await hashPassword(password);
+        await env.DB.prepare(`UPDATE panelists SET password = ?, updated_at = ? WHERE username = ?`)
+          .bind(hashed, new Date().toISOString(), panelist.username)
+          .run();
+      }
+
+      clearLoginFailures(ip);
+      const token = await signSession(
+        {
+          role: 'panelist',
+          username: panelist.username,
+          displayName: panelist.display_name,
+        },
+        env
+      );
+
+      logInfo('login_success', { role: 'panelist', username: panelist.username });
+
+      return jsonResponse(
+        {
+          success: true,
+          role: 'panelist',
+          username: panelist.username,
+          displayName: panelist.display_name,
+          message: `Login berhasil sebagai ${panelist.display_name}`,
+        },
+        200,
+        {
+          'Set-Cookie': buildSessionCookie(token, request),
+          'Cache-Control': 'no-store',
+        }
       );
     }
 
     // Mode 2: Admin Utama Login
-    const ADMIN_PASS = env && env.ADMIN_PASSWORD ? env.ADMIN_PASSWORD : 'admin2026';
+    if (timingSafeEqual(password, env.ADMIN_PASSWORD)) {
+      clearLoginFailures(ip);
+      const token = await signSession(
+        {
+          role: 'admin',
+          username: 'admin',
+          displayName: 'Admin Utama',
+        },
+        env
+      );
 
-    if (password === ADMIN_PASS) {
-      const token = 'token_bukty_admin_' + Date.now();
-      return new Response(
-        JSON.stringify({
+      logInfo('login_success', { role: 'admin', username: 'admin' });
+
+      return jsonResponse(
+        {
           success: true,
-          token,
           role: 'admin',
           username: 'admin',
           displayName: 'Admin Utama',
           message: 'Autentikasi berhasil',
-        }),
-        { status: 200, headers: { 'Content-Type': 'application/json' } }
+        },
+        200,
+        {
+          'Set-Cookie': buildSessionCookie(token, request),
+          'Cache-Control': 'no-store',
+        }
       );
     }
 
-    return new Response(
-      JSON.stringify({ success: false, message: 'Kata sandi admin salah' }),
-      { status: 401, headers: { 'Content-Type': 'application/json' } }
-    );
+    recordLoginFailure(ip);
+    return jsonResponse({ success: false, message: 'Kata sandi admin salah.' }, 401, {
+      'Cache-Control': 'no-store',
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Terjadi kesalahan saat proses autentikasi.', err, {
+      event: 'admin_login_error',
+    }, { 'Cache-Control': 'no-store' });
   }
 }

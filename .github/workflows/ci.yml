@@ -1,0 +1,40 @@
+name: BUKTY CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality-gate:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run ESLint
+        run: npm run lint
+
+      - name: Run Vitest unit & integration tests
+        run: npm test
+
+      - name: Build production bundle
+        run: npm run build
+
+      - name: Verify no default credentials or PII presets leaked into dist/
+        run: |
+          if grep -rnE "buktypanelis|admin2026|Rahmad Gustaf|Herzoni Andika" dist/; then
+            echo "ERROR: Sensitive preset or hardcoded credential leaked into production build!"
+            exit 1
+          fi

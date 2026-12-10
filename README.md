@@ -1,69 +1,95 @@
-# Portal Pendaftaran BUKTY (Bantuan UKT Yatim)
+# Portal Pendaftaran Bantuan UKT Yatim (BUKTY) — Dompet Dhuafa × GREAT Edunesia
 
-Portal pendaftaran resmi program **Bantuan UKT Yatim (BUKTY)** oleh **Dompet Dhuafa × GREAT Edunesia** dengan tema visual **Neo-Brutalism (Biru & Kuning)**, dibangun menggunakan **React 18 + Vite 6 + Tailwind CSS v4 + Cloudflare Pages Functions + Cloudflare D1 + Cloudflare R2**.
+Portal pendaftaran online, panel seleksi administrasi & wawancara multi-panelis, serta halaman pengumuman resmi program **Bantuan UKT Yatim (BUKTY)** untuk mahasiswa aktif D4/S1 PTN di **13 provinsi target**.
 
-## Fitur Utama
+## Arsitektur & Teknologi
+- **Frontend:** React 18, Vite 6, Tailwind CSS v4, Lucide Icons, Sentry (`@sentry/browser` opsional)
+- **Backend / Edge API:** Cloudflare Pages Functions (`/functions/api/*`)
+- **Database:** Cloudflare D1 (`DB`) dengan migrasi berversi (`/migrations`)
+- **Object Storage:** Cloudflare R2 (`FILES`) dengan proteksi autentikasi cookie sesi & validasi MIME/magic-byte
+- **Shared Domain Engine:** `/shared/buktyScoring.js` (single source of truth untuk frontend & worker)
+- **Quality & Testing:** ESLint 9, Vitest (`npm test`), GitHub Actions CI
 
-- **Landing Page Neo-Brutalism (Biru & Kuning)**:
-  - Hero section dengan informasi manfaat maksimal **Rp3.000.000/semester** (1 tahun / 2 semester: Ganjil & Genap 2027).
-  - Gambaran program & daftar **12 provinsi sasaran**.
-  - **11 persyaratan resmi** & tracker kesiapan **13 dokumen wajib**.
-  - **Jadwal seleksi 7 tahap** (19 Nov – 2 Des 2026) dengan status real-time & batas pendaftaran otomatis (`25 Nov 2026 23:59 WIB`).
-  - FAQ interaktif dan kontak resmi.
-- **Wizard Pendaftaran 5 Tahap (`RegistrationFormModal`)**:
-  - Auto-save draft lokal (`bukty_draft_v1`), anti-duplikasi NIK/NIM/Email, prefix ID `BUKTY-2026-XXXXXX`.
-  - Unggah dokumen langsung ke Cloudflare R2 (termasuk KK dan dokumen pendukung yatim).
-  - Bukti pendaftaran otomatis dalam format PDF (`html2pdf.js`) + animasi confetti.
-- **Halaman Pengumuman & Pantukhir**:
-  - `#pengumuman` (dan `#bypasspengumuman`) untuk pengumuman seleksi administrasi + 3 dokumen PDF + link grup WA dinamis.
-  - `#pantukhir` (dan `#bypasspantukhir`) untuk pengecekan kelulusan akhir (`status_seleksi = 'Diterima'`) & SK Pantukhir.
-- **Dashboard Admin (`#admin`)**:
-  - **Pendaftar**: pencarian, filter provinsi/status, edit data, hapus pendaftar.
-  - **Leaderboard**: verifikasi split-screen dengan pratinjau dokumen inline, auto-screening kelayakan BUKTY (Islam, 12 provinsi sasaran, PTN, IPK ≥ 3.00 / maba, tidak menerima beasiswa lain), sistem skoring otomatis **35% Status Yatim + 45% Rasio UKT/Penghasilan + 20% Tanggungan**, serta sinkronisasi ke Google Sheets.
-  - **Lolos Seleksi**: promosi peserta lolos administrasi ke status `Diterima` (Pantukhir) dan ekspor CSV.
-  - **Pengumuman**: konfigurasi jadwal rilis, unggah 3 PDF administrasi + SK Pantukhir, serta link grup WhatsApp dinamis.
+---
 
-## Tech Stack
+## Persiapan Environment Variables & Secrets
 
-- **Frontend**: React 18, Vite 6, Tailwind CSS v4 (`@tailwindcss/vite`), Lucide React, `html2pdf.js`, `canvas-confetti`
-- **Backend / API**: Cloudflare Pages Functions (`functions/api/*`)
-- **Database**: Cloudflare D1 (`DB` -> `bukty-db`, skema di `schema.sql`)
-- **Storage**: Cloudflare R2 (`FILES` -> `bukty-files`)
-
-## Pengembangan Lokal
-
-1. Instal dependensi:
+1. **Secrets Backend Cloudflare Pages (`.dev.vars` untuk lokal / Dashboard Cloudflare untuk produksi):**
+   Salin `.dev.vars.example` menjadi `.dev.vars`:
    ```bash
-   npm install
+   cp .dev.vars.example .dev.vars
    ```
-2. Jalankan frontend dev server:
-   ```bash
-   npm run dev
-   ```
-3. Build produksi:
-   ```bash
-   npm run build
-   ```
-4. Menjalankan full-stack secara lokal dengan Wrangler (D1 & R2 lokal):
-   ```bash
-   cp wrangler.example.jsonc wrangler.jsonc
-   npx wrangler d1 execute bukty-db --local --file=./schema.sql
-   npx wrangler pages dev dist
-   ```
+   Variabel yang digunakan:
+   - `ADMIN_PASSWORD` *(Wajib)*: Kata sandi login **Admin Utama** pada `#admin`. Endpoint login mengembalikan HTTP `503` jika belum disetel.
+   - `SESSION_SECRET` *(Disarankan)*: Secret HMAC-SHA256 untuk menandatangani cookie sesi `HttpOnly` (buat via `openssl rand -hex 32`).
+   - `API_INDONESIA_KEY` *(Opsional)*: API key `api.co.id` untuk fitur pencarian perguruan tinggi (`/api/kampus`).
+   - `GOOGLE_SHEET_WEBHOOK` *(Opsional)*: URL Google Apps Script Web App untuk sinkronisasi otomatis ke Google Sheets.
 
-## Setup & Deployment ke Cloudflare Pages (via GitHub)
+2. **Environment Frontend (`.env`, opsional):**
+   Salin `.env.example` menjadi `.env`:
+   ```bash
+   cp .env.example .env
+   ```
+   - `VITE_SENTRY_DSN` *(Opsional)*: DSN Sentry browser untuk pelaporan error produksi.
 
-1. **Buat D1 Database (`bukty-db`)** di Cloudflare Dashboard → **Storage & Databases → D1 SQL Database**, lalu jalankan isi file `schema.sql` di tab **Console** D1.
-2. **Buat R2 Bucket (`bukty-files`)** di Cloudflare Dashboard → **R2 Object Storage**.
-3. **Import Repo GitHub ke Cloudflare Pages**:
-   - **Build command**: `npm run build`
-   - **Build output directory**: `dist`
-4. **Atur Bindings** di **Settings → Bindings** (Production & Preview):
-   - **D1 database**: Variable name `DB` → `bukty-db`
-   - **R2 bucket**: Variable name `FILES` → `bukty-files`
-5. **Atur Environment Variables / Secrets** di **Settings → Variables and Secrets**:
-   - `ADMIN_PASSWORD`: Password login dashboard `#admin` (wajib diisi di produksi).
-   - `NODE_VERSION`: `22`
-   - `API_INDONESIA_KEY`: (Opsional) API key dari [apiindonesia.id/produk/kampus](https://apiindonesia.id/produk/kampus) untuk pencarian PTN live PDDikti lewat `/api/kampus` (jika kosong otomatis memakai daftar 85+ PTN/UIN/Politeknik Negeri bawaan).
-   - `GOOGLE_SHEET_WEBHOOK`: (Opsional) URL Apps Script webhook untuk sinkronisasi pendaftar ke Google Sheets.
-6. **Retry deployment** setelah bindings & environment variables tersimpan.
+> **Keamanan:** Jangan pernah meng-commit file `.dev.vars` atau `.env` ke Git. Seluruh preset kandidat & daftar kata sandi default tidak pernah dibundel ke client.
+
+---
+
+## Manajemen Database (Cloudflare D1 Migrations)
+
+Skema database dikelola melalui migrasi berversi di direktori `migrations/` (tanpa runtime `CREATE`/`ALTER TABLE` pada request API):
+- `migrations/0001_initial_schema.sql`: Skema baseline tabel `registrations`, `announcements`, `panelists`
+- `migrations/0002_indexes_and_security.sql`: Pembersihan indeks duplikat, penambahan indeks `nik`, `nim`, `email`, `(status_seleksi, id DESC)`, dan tabel ternormalisasi `announcement_files`
+
+Jalankan migrasi secara lokal maupun produksi:
+```bash
+# Lokal (Wrangler D1)
+npx wrangler d1 migrations apply bukty-db --local
+
+# Produksi (Cloudflare D1)
+npx wrangler d1 migrations apply bukty-db --remote
+```
+
+Untuk membuat seed atau mereset akun panelis dengan kata sandi acak yang sudah di-hash PBKDF2-SHA256 (100.000 iterasi):
+```bash
+# Hasilkan SQL untuk 11 akun panelis dan simpan ke file sementara
+node scripts/hash-panelist-passwords.mjs 11 > seed-panelists.sql
+
+# Terapkan ke D1 lokal atau remote (lalu hapus file SQL sementara setelah mencatat kredensialnya)
+npx wrangler d1 execute bukty-db --local --file=seed-panelists.sql
+# atau untuk produksi:
+npx wrangler d1 execute bukty-db --remote --file=seed-panelists.sql
+```
+
+Untuk mem-backup database D1 dan berkas R2 secara berkala:
+```bash
+./scripts/backup-d1.sh bukty-db ./backups
+```
+
+---
+
+## Perintah Pengembangan, Pengujian & Build
+
+```bash
+# Instal dependensi
+npm install
+
+# Menjalankan server pengembangan Vite
+npm run dev
+
+# Menjalankan static lint (ESLint pada src/, functions/, shared/)
+npm run lint
+
+# Menjalankan seluruh unit & integration tests (Vitest)
+npm test
+
+# Build bundel produksi ke dist/
+npm run build
+```
+
+## Rute Portal
+- `/` — Halaman utama informasi, persyaratan 13 dokumen, jadwal seleksi, dan formulir pendaftaran
+- `/#pengumuman` — Pengumuman lolos seleksi administrasi (dilindungi gating jadwal di server; `/#bypasspengumuman` membutuhkan sesi cookie Admin)
+- `/#pantukhir` — Pengumuman penerima akhir BUKTY dengan pencarian & paginasi server-side (`/#bypasspantukhir` membutuhkan sesi cookie Admin)
+- `/#admin` — Portal login & dashboard Admin Utama / Panelis Wawancara

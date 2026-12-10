@@ -1,65 +1,25 @@
-// Cloudflare Pages Function: GET / POST / DELETE /api/admin/announcement
-async function ensureAnnouncementSchema(db) {
-  await db.prepare(`
-    CREATE TABLE IF NOT EXISTS announcements (
-      id INTEGER PRIMARY KEY,
-      publish_time TEXT,
-      file1_name TEXT,
-      file1_url TEXT,
-      file2_name TEXT,
-      file2_url TEXT,
-      file3_name TEXT,
-      file3_url TEXT,
-      wa_group_admin_url TEXT,
-      pantukhir_publish_time TEXT,
-      pantukhir_file_name TEXT,
-      pantukhir_file_url TEXT,
-      wa_group_pantukhir_url TEXT,
-      timeline_json TEXT,
-      registration_deadline TEXT,
-      show_announcement_menus INTEGER DEFAULT 0,
-      updated_at TEXT
-    )
-  `).run();
+// Cloudflare Pages Function: GET / POST / DELETE /api/admin/announcement (Admin Only)
+import { sanitizeExternalUrl } from '../../../shared/buktyScoring.js';
+import { getSessionFromRequest } from '../../lib/auth.js';
+import { errorResponse, jsonResponse } from '../../lib/http.js';
 
-  const alterStatements = [
-    `ALTER TABLE announcements ADD COLUMN wa_group_admin_url TEXT`,
-    `ALTER TABLE announcements ADD COLUMN pantukhir_publish_time TEXT`,
-    `ALTER TABLE announcements ADD COLUMN pantukhir_file_name TEXT`,
-    `ALTER TABLE announcements ADD COLUMN pantukhir_file_url TEXT`,
-    `ALTER TABLE announcements ADD COLUMN wa_group_pantukhir_url TEXT`,
-    `ALTER TABLE announcements ADD COLUMN timeline_json TEXT`,
-    `ALTER TABLE announcements ADD COLUMN registration_deadline TEXT`,
-    `ALTER TABLE announcements ADD COLUMN show_announcement_menus INTEGER DEFAULT 0`,
-  ];
-  for (const stmt of alterStatements) {
-    try {
-      await db.prepare(stmt).run();
-    } catch (e) {}
-  }
-}
-
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ request, env, data }) {
   try {
-    if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
     }
 
-    await ensureAnnouncementSchema(env.DB);
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
 
     let config = await env.DB.prepare(`SELECT * FROM announcements WHERE id = 1`).first();
 
     if (!config) {
-      await env.DB.prepare(`
-        INSERT INTO announcements (
-          id, publish_time, file1_name, file1_url, file2_name, file2_url, file3_name, file3_url,
-          wa_group_admin_url, pantukhir_publish_time, pantukhir_file_name, pantukhir_file_url,
-          wa_group_pantukhir_url, timeline_json, registration_deadline, show_announcement_menus, updated_at
-        ) VALUES (1, '', '', '', '', '', '', '', '', '', '', '', '', '', '', 0, '')
-      `).run();
       config = {
         id: 1,
         publish_time: '',
@@ -81,30 +41,35 @@ export async function onRequestGet({ env }) {
       };
     }
 
-    return new Response(
-      JSON.stringify({ success: true, data: config }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({ success: true, data: config });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memuat konfigurasi pengumuman.', err, {
+      event: 'admin_announcement_get_error',
+    });
   }
 }
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, env, data }) {
   try {
-    if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
     }
 
-    await ensureAnnouncementSchema(env.DB);
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
 
-    const body = await request.json();
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
+    }
+
     const {
       publish_time,
       file1_name,
@@ -121,7 +86,36 @@ export async function onRequestPost({ request, env }) {
       timeline_json,
       registration_deadline,
       show_announcement_menus,
-    } = body;
+    } = body || {};
+
+    const urlChecks = [
+      { label: 'Link Grup WA Konfirmasi', raw: wa_group_admin_url, allowRel: false },
+      { label: 'Link Grup WA Penerima', raw: wa_group_pantukhir_url, allowRel: false },
+      { label: 'URL Dokumen 01', raw: file1_url, allowRel: true },
+      { label: 'URL Dokumen 02', raw: file2_url, allowRel: true },
+      { label: 'URL Dokumen 03', raw: file3_url, allowRel: true },
+      { label: 'URL SK Pantukhir', raw: pantukhir_file_url, allowRel: true },
+    ];
+
+    for (const check of urlChecks) {
+      const trimmed = String(check.raw || '').trim();
+      if (trimmed && trimmed !== '#') {
+        const sanitized = sanitizeExternalUrl(trimmed, { allowRelativeFiles: check.allowRel });
+        if (!sanitized) {
+          return jsonResponse(
+            { success: false, message: `${check.label} tidak valid (gunakan protokol https://).` },
+            400
+          );
+        }
+      }
+    }
+
+    const safeFile1Url = sanitizeExternalUrl(file1_url, { allowRelativeFiles: true });
+    const safeFile2Url = sanitizeExternalUrl(file2_url, { allowRelativeFiles: true });
+    const safeFile3Url = sanitizeExternalUrl(file3_url, { allowRelativeFiles: true });
+    const safePantukhirUrl = sanitizeExternalUrl(pantukhir_file_url, { allowRelativeFiles: true });
+    const safeWaAdminUrl = sanitizeExternalUrl(wa_group_admin_url);
+    const safeWaPantukhirUrl = sanitizeExternalUrl(wa_group_pantukhir_url);
 
     const serializedTimeline =
       typeof timeline_json === 'string'
@@ -137,48 +131,60 @@ export async function onRequestPost({ request, env }) {
         wa_group_pantukhir_url, timeline_json, registration_deadline, show_announcement_menus, updated_at
       )
       VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `).bind(
-      publish_time || '',
-      file1_name || '',
-      file1_url || '',
-      file2_name || '',
-      file2_url || '',
-      file3_name || '',
-      file3_url || '',
-      wa_group_admin_url || '',
-      pantukhir_publish_time || '',
-      pantukhir_file_name || '',
-      pantukhir_file_url || '',
-      wa_group_pantukhir_url || '',
-      serializedTimeline,
-      registration_deadline || '',
-      show_announcement_menus ? 1 : 0,
-      new Date().toISOString()
-    ).run();
+    `)
+      .bind(
+        publish_time || '',
+        file1_name || '',
+        safeFile1Url,
+        file2_name || '',
+        safeFile2Url,
+        file3_name || '',
+        safeFile3Url,
+        safeWaAdminUrl,
+        pantukhir_publish_time || '',
+        pantukhir_file_name || '',
+        safePantukhirUrl,
+        safeWaPantukhirUrl,
+        serializedTimeline,
+        registration_deadline || '',
+        show_announcement_menus ? 1 : 0,
+        new Date().toISOString()
+      )
+      .run();
 
-    return new Response(
-      JSON.stringify({ success: true, message: 'Pengaturan jadwal & pengumuman BUKTY berhasil diperbarui' }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      message: 'Pengaturan jadwal & pengumuman BUKTY berhasil diperbarui',
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal menyimpan pengaturan pengumuman.', err, {
+      event: 'admin_announcement_post_error',
+    });
   }
 }
 
-export async function onRequestDelete({ request, env }) {
+export async function onRequestDelete({ request, env, data }) {
   try {
-    if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+    const session = data?.session || (await getSessionFromRequest(request, env));
+    if (!session) {
+      return jsonResponse({ success: false, message: 'Sesi tidak valid.' }, 401);
+    }
+    if (session.role !== 'admin') {
+      return jsonResponse({ success: false, message: 'Akses ditolak.' }, 403);
     }
 
-    const body = await request.json();
-    const { fileKey, fileUrl } = body || {};
+    if (!env || !env.DB) {
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
+    }
+
+    let body;
+    try {
+      body = await request.json();
+    } catch {
+      return jsonResponse({ success: false, message: 'Payload JSON tidak valid.' }, 400);
+    }
+
+    const { fileKey } = body || {};
 
     const columnMap = {
       file1: ['file1_name', 'file1_url'],
@@ -189,25 +195,26 @@ export async function onRequestDelete({ request, env }) {
 
     const cols = columnMap[fileKey];
     if (!cols) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Kunci dokumen tidak valid' }),
-        { status: 400, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'Kunci dokumen tidak valid.' }, 400);
     }
 
+    // Only delete the R2 object currently stored in the database for this slot (NEVER arbitrary client fileUrl)
     const [nameCol, urlCol] = cols;
     const existing = await env.DB.prepare(`SELECT ${urlCol} AS url FROM announcements WHERE id = 1`).first();
-    const urlsToDelete = new Set(
-      [existing?.url, fileUrl].filter((u) => typeof u === 'string' && u.startsWith('/api/files/'))
-    );
+    const storedUrl = existing?.url;
 
-    if (env.FILES) {
-      for (const u of urlsToDelete) {
-        const objectKey = decodeURIComponent(u.replace('/api/files/', ''));
-        if (objectKey) {
-          try {
-            await env.FILES.delete(objectKey);
-          } catch (e) {}
+    if (
+      env.FILES &&
+      typeof storedUrl === 'string' &&
+      storedUrl.startsWith('/api/files/') &&
+      !storedUrl.includes('..')
+    ) {
+      const objectKey = decodeURIComponent(storedUrl.replace('/api/files/', ''));
+      if (objectKey && !objectKey.includes('/') && !objectKey.includes('\\')) {
+        try {
+          await env.FILES.delete(objectKey);
+        } catch {
+          // Non-fatal if R2 object already absent
         }
       }
     }
@@ -218,14 +225,13 @@ export async function onRequestDelete({ request, env }) {
       .bind(new Date().toISOString())
       .run();
 
-    return new Response(
-      JSON.stringify({ success: true, message: 'Dokumen pengumuman berhasil dihapus' }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    return jsonResponse({
+      success: true,
+      message: 'Dokumen pengumuman berhasil dihapus',
+    });
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal menghapus dokumen pengumuman.', err, {
+      event: 'admin_announcement_delete_error',
+    });
   }
 }

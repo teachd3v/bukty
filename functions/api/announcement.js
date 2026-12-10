@@ -1,18 +1,30 @@
-// Cloudflare Pages Function: GET /api/announcement
-export async function onRequestGet({ env }) {
+// Cloudflare Pages Function: GET /api/announcement (Server-Side Release Gating)
+import { toWibIso } from '../../shared/buktyScoring.js';
+import { getSessionFromRequest } from '../lib/auth.js';
+import { errorResponse, jsonResponse } from '../lib/http.js';
+
+function isReleasedTime(timeStr) {
+  if (!timeStr || !String(timeStr).trim()) return false;
+  const iso = toWibIso(timeStr, '', '00');
+  if (!iso) return false;
+  const target = new Date(iso).getTime();
+  return !Number.isNaN(target) && Date.now() >= target;
+}
+
+export async function onRequestGet({ request, env }) {
   try {
     if (!env || !env.DB) {
-      return new Response(
-        JSON.stringify({ success: false, message: 'Database D1 tidak ditemukan' }),
-        { status: 500, headers: { 'Content-Type': 'application/json' } }
-      );
+      return jsonResponse({ success: false, message: 'Database D1 tidak ditemukan.' }, 503);
     }
+
+    const session = await getSessionFromRequest(request, env);
+    const isAdmin = session?.role === 'admin';
 
     let config = null;
     try {
       config = await env.DB.prepare(`SELECT * FROM announcements WHERE id = 1`).first();
-    } catch (e) {
-      // Table doesn't exist yet
+    } catch {
+      config = null;
     }
 
     if (!config) {
@@ -35,14 +47,40 @@ export async function onRequestGet({ env }) {
       };
     }
 
-    return new Response(
-      JSON.stringify({ success: true, data: config }),
-      { status: 200, headers: { 'Content-Type': 'application/json' } }
-    );
+    const adminReleased = isReleasedTime(config.publish_time);
+    const pantukhirReleased = isReleasedTime(config.pantukhir_publish_time);
+
+    const safeData = {
+      ...config,
+      admin_released: adminReleased,
+      pantukhir_released: pantukhirReleased,
+      is_admin_preview: isAdmin,
+    };
+
+    if (!isAdmin && !adminReleased) {
+      safeData.file1_name = '';
+      safeData.file1_url = '';
+      safeData.file2_name = '';
+      safeData.file2_url = '';
+      safeData.file3_name = '';
+      safeData.file3_url = '';
+      safeData.wa_group_admin_url = '';
+    }
+
+    if (!isAdmin && !pantukhirReleased) {
+      safeData.pantukhir_file_name = '';
+      safeData.pantukhir_file_url = '';
+      safeData.wa_group_pantukhir_url = '';
+    }
+
+    const headers = isAdmin
+      ? { 'Cache-Control': 'private, no-store' }
+      : { 'Cache-Control': 'public, max-age=30, stale-while-revalidate=60', Vary: 'Cookie' };
+
+    return jsonResponse({ success: true, data: safeData }, 200, headers);
   } catch (err) {
-    return new Response(
-      JSON.stringify({ success: false, message: err.message }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } }
-    );
+    return errorResponse(500, 'Gagal memuat informasi pengumuman.', err, {
+      event: 'announcement_get_error',
+    });
   }
 }
